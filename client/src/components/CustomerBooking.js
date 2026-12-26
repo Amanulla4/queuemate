@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../api';
 
 function CustomerBooking({ businessId }) {
   const [business, setBusiness] = useState(null);
@@ -26,7 +26,7 @@ function CustomerBooking({ businessId }) {
 
   const fetchBusinessData = async () => {
     try {
-      const response = await axios.get(`http://localhost:5000/api/public/business/${businessId}`);
+      const response = await api.get(`/api/public/business/${businessId}`);
       setBusiness(response.data.business);
       setServices(response.data.services);
       setStaff(response.data.staff);
@@ -40,7 +40,7 @@ function CustomerBooking({ businessId }) {
 
   const fetchAvailableSlots = async (date) => {
     try {
-      const response = await axios.get(`http://localhost:5000/api/public/available-slots/${businessId}?date=${date}`);
+      const response = await api.get(`/api/public/available-slots/${businessId}?date=${date}`);
       setAvailableSlots(response.data.availableSlots);
     } catch (error) {
       console.error('Error fetching slots:', error);
@@ -73,7 +73,7 @@ function CustomerBooking({ businessId }) {
     setMessage('');
 
     try {
-      const response = await axios.post('http://localhost:5000/api/public/appointments', {
+      const response = await api.post('/api/public/appointments', {
         businessId: parseInt(businessId),
         serviceId: parseInt(formData.serviceId),
         staffId: formData.staffId ? parseInt(formData.staffId) : null,

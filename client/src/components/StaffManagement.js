@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../api';
 
 function StaffManagement({ businessId }) {
   const [staff, setStaff] = useState([]);
@@ -17,7 +17,7 @@ function StaffManagement({ businessId }) {
 
   const fetchStaff = async () => {
     try {
-      const response = await axios.get(`http://localhost:5000/api/staff/${businessId}`);
+      const response = await api.get(`/api/staff/${businessId}`);
       setStaff(response.data);
     } catch (error) {
       console.error('Error fetching staff:', error);
@@ -34,13 +34,13 @@ function StaffManagement({ businessId }) {
     
     try {
       if (editingStaff) {
-        await axios.put(`http://localhost:5000/api/staff/${editingStaff.id}`, {
+        await api.put(`/api/staff/${editingStaff.id}`, {
           name: formData.name,
           role: formData.role
         });
         setMessage('Staff member updated successfully!');
       } else {
-        await axios.post('http://localhost:5000/api/staff', {
+        await api.post('/api/staff', {
           businessId: parseInt(businessId),
           name: formData.name,
           role: formData.role
@@ -71,7 +71,7 @@ function StaffManagement({ businessId }) {
   const handleDelete = async (staffId) => {
     if (window.confirm('Are you sure you want to delete this staff member?')) {
       try {
-        await axios.delete(`http://localhost:5000/api/staff/${staffId}`);
+        await api.delete(`/api/staff/${staffId}`);
         setMessage('Staff member deleted successfully!');
         fetchStaff();
         setTimeout(() => setMessage(''), 3000);

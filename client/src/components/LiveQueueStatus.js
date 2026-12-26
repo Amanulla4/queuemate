@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../api';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   MagnifyingGlassIcon,
@@ -40,7 +40,7 @@ function LiveQueueStatus({ businessId }) {
 
   const fetchOverview = async () => {
     try {
-      const response = await axios.get(`http://localhost:5000/api/public/queue-overview/${businessId}`);
+      const response = await api.get(`/api/public/queue-overview/${businessId}`);
       setOverview(response.data);
     } catch (error) {
       console.error('Error fetching overview:', error);
@@ -54,7 +54,7 @@ function LiveQueueStatus({ businessId }) {
     setError('');
     
     try {
-      const response = await axios.get(`http://localhost:5000/api/public/queue-position/${businessId}/${tokenNumber}`);
+      const response = await api.get(`/api/public/queue-position/${businessId}/${tokenNumber}`);
       setQueueStatus(response.data);
       setSearched(true);
     } catch (error) {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import axios from 'axios';
+import api from '../api';
 import { motion } from 'framer-motion';
 import { FaEnvelope, FaLock, FaSignInAlt } from 'react-icons/fa';
 
@@ -21,7 +21,7 @@ function Login({ onLogin }) {
     setMessage('');
     
     try {
-      const response = await axios.post('http://localhost:5000/api/login', formData);
+      const response = await api.post('/api/login', formData);
       setMessage(`Welcome back, ${response.data.businessName}!`);
       setTimeout(() => {
         onLogin(response.data.businessId, response.data.businessName);

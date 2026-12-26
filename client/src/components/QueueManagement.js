@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../api';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   UserPlusIcon, 
@@ -38,7 +38,7 @@ function QueueManagement({ businessId }) {
 
   const fetchQueue = async () => {
     try {
-      const response = await axios.get(`http://localhost:5000/api/queue/${businessId}`);
+      const response = await api.get(`/api/queue/${businessId}`);
       setQueue(response.data);
       setLoading(false);
     } catch (error) {
@@ -49,7 +49,7 @@ function QueueManagement({ businessId }) {
 
   const fetchNextToken = async () => {
     try {
-      const response = await axios.get(`http://localhost:5000/api/queue/next-token/${businessId}`);
+      const response = await api.get(`/api/queue/next-token/${businessId}`);
       setNextToken(response.data.nextToken);
     } catch (error) {
       console.error('Error fetching next token:', error);
@@ -61,7 +61,7 @@ function QueueManagement({ businessId }) {
     if (!customerName.trim()) return;
     
     try {
-      await axios.post('http://localhost:5000/api/queue', {
+      await api.post('/api/queue', {
         businessId: parseInt(businessId),
         customerName: customerName,
         tokenNumber: nextToken
@@ -81,7 +81,7 @@ function QueueManagement({ businessId }) {
 
   const callNext = async () => {
     try {
-      const response = await axios.put(`http://localhost:5000/api/queue/call-next/${businessId}`);
+      const response = await api.put(`/api/queue/call-next/${businessId}`);
       setMessage(`✓ Called token #${response.data.customer.token_number} - ${response.data.customer.customer_name}`);
       fetchQueue();
       
@@ -94,7 +94,7 @@ function QueueManagement({ businessId }) {
 
   const completeCustomer = async (tokenId, tokenNumber) => {
     try {
-      await axios.put(`http://localhost:5000/api/queue/complete/${tokenId}`);
+      await api.put(`/api/queue/complete/${tokenId}`);
       setMessage(`✓ Token #${tokenNumber} completed`);
       fetchQueue();
       
@@ -106,7 +106,7 @@ function QueueManagement({ businessId }) {
 
   const skipCustomer = async (tokenId, tokenNumber) => {
     try {
-      await axios.put(`http://localhost:5000/api/queue/skip/${tokenId}`);
+      await api.put(`/api/queue/skip/${tokenId}`);
       setMessage(`Token #${tokenNumber} skipped`);
       fetchQueue();
       
@@ -119,7 +119,7 @@ function QueueManagement({ businessId }) {
   const removeCustomer = async (tokenId, tokenNumber) => {
     if (window.confirm(`Remove token #${tokenNumber} from queue?`)) {
       try {
-        await axios.delete(`http://localhost:5000/api/queue/${tokenId}`);
+        await api.delete(`/api/queue/${tokenId}`);
         setMessage(`Token #${tokenNumber} removed`);
         fetchQueue();
         

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../api';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ChevronLeftIcon, 
@@ -43,7 +43,7 @@ function AppointmentCalendar({ businessId }) {
         endDate = startDate;
       }
       
-      const response = await axios.get(`http://localhost:5000/api/appointments/${businessId}`, {
+      const response = await api.get(`/api/appointments/${businessId}`, {
         params: { startDate, endDate }
       });
       setAppointments(response.data);
@@ -56,7 +56,7 @@ function AppointmentCalendar({ businessId }) {
 
   const updateStatus = async (appointmentId, status) => {
     try {
-      await axios.put(`http://localhost:5000/api/appointments/${appointmentId}/status`, { status });
+      await api.put(`/api/appointments/${appointmentId}/status`, { status });
       fetchAppointments();
       if (selectedAppointment?.id === appointmentId) {
         setSelectedAppointment(null);

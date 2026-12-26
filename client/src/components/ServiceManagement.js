@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../api';
 
 function ServiceManagement({ businessId }) {
   const [services, setServices] = useState([]);
@@ -19,7 +19,7 @@ function ServiceManagement({ businessId }) {
 
   const fetchServices = async () => {
     try {
-      const response = await axios.get(`http://localhost:5000/api/services/${businessId}`);
+      const response = await api.get(`/api/services/${businessId}`);
       setServices(response.data);
     } catch (error) {
       console.error('Error fetching services:', error);
@@ -37,7 +37,7 @@ function ServiceManagement({ businessId }) {
     try {
       if (editingService) {
         // Update existing service
-        await axios.put(`http://localhost:5000/api/services/${editingService.id}`, {
+        await api.put(`/api/services/${editingService.id}`, {
           name: formData.name,
           duration_minutes: parseInt(formData.duration_minutes),
           price: formData.price ? parseFloat(formData.price) : null
@@ -45,7 +45,7 @@ function ServiceManagement({ businessId }) {
         setMessage('Service updated successfully!');
       } else {
         // Add new service
-        await axios.post('http://localhost:5000/api/services', {
+        await api.post('/api/services', {
           businessId: parseInt(businessId),
           name: formData.name,
           duration_minutes: parseInt(formData.duration_minutes),
@@ -79,7 +79,7 @@ function ServiceManagement({ businessId }) {
   const handleDelete = async (serviceId) => {
     if (window.confirm('Are you sure you want to delete this service?')) {
       try {
-        await axios.delete(`http://localhost:5000/api/services/${serviceId}`);
+        await api.delete(`/api/services/${serviceId}`);
         setMessage('Service deleted successfully!');
         fetchServices();
         setTimeout(() => setMessage(''), 3000);

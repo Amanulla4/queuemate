@@ -1,18 +1,15 @@
 const express = require('express');
 const cors = require('cors');
-const dotenv = require('dotenv');
-const { db, runQuery, getQuery, allQuery, createTables } = require('./db');
-
-dotenv.config();
+const path = require('path');
+const fs = require('fs');
+require('dotenv').config();
+const { runQuery, getQuery, allQuery, createTables } = require('./db');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(cors());
 app.use(express.json());
-
-// Initialize database tables
-createTables();
 
 // Test database connection
 app.get('/api/test-db', async (req, res) => {
@@ -137,10 +134,6 @@ app.delete('/api/services/:serviceId', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
-});
-
-app.get('/', (req, res) => {
-  res.send('QueueMate API is running with SQLite');
 });
 
 // ============ STAFF MANAGEMENT ============
@@ -647,6 +640,16 @@ app.get('/api/public/queue-overview/:businessId', async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+// Serve the built website, if there is one, from the same address as the API
+const buildDir = path.join(__dirname, '..', 'client', 'build');
+if (fs.existsSync(buildDir)) {
+  app.use(express.static(buildDir));
+  app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(buildDir, 'index.html')));
+}
+
+createTables()
+  .then(() => app.listen(PORT, () => console.log(`Server running on port ${PORT}`)))
+  .catch((err) => {
+    console.error('Could not start:', err.message);
+    process.exit(1);
+  });

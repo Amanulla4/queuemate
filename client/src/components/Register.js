@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import axios from 'axios';
+import api from '../api';
 
 function Register() {
   const [formData, setFormData] = useState({
@@ -17,7 +17,7 @@ function Register() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      const response = await axios.post('http://localhost:5000/api/register', formData);
+      const response = await api.post('/api/register', formData);
       setMessage(`Success! Business ID: ${response.data.businessId}`);
       setFormData({ businessName: '', email: '', password: '', phone: '' });
     } catch (error) {
