@@ -83,8 +83,8 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
 
       {/* Sidebar */}
       <aside
-        className={`fixed left-0 top-0 h-full w-72 lg:w-80 overflow-y-auto bg-white shadow-2xl z-50 border-r border-gray-100 transition-transform lg:visible lg:translate-x-0 ${
-          menuOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'
+        className={`fixed left-0 top-0 h-full w-72 lg:w-80 overflow-y-auto bg-white shadow-2xl z-50 border-r border-gray-100 lg:block ${
+          menuOpen ? 'block' : 'hidden'
         }`}
       >
         <div className="flex flex-col h-full">
