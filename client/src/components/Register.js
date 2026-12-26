@@ -17,8 +17,8 @@ function Register() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      const response = await api.post('/api/register', formData);
-      setMessage(`Success! Business ID: ${response.data.businessId}`);
+      await api.post('/api/register', formData);
+      setMessage('Account created. You can log in now.');
       setFormData({ businessName: '', email: '', password: '', phone: '' });
     } catch (error) {
       setMessage(error.response?.data?.error || 'Registration failed');
@@ -50,7 +50,8 @@ function Register() {
         <input
           type="password"
           name="password"
-          placeholder="Password"
+          placeholder="Password (at least 8 characters)"
+          minLength={8}
           value={formData.password}
           onChange={handleChange}
           required

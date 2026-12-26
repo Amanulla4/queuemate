@@ -22,10 +22,8 @@ function Login({ onLogin }) {
     
     try {
       const response = await api.post('/api/login', formData);
-      setMessage(`Welcome back, ${response.data.businessName}!`);
-      setTimeout(() => {
-        onLogin(response.data.businessId, response.data.businessName);
-      }, 1000);
+      const { token, businessId, businessName } = response.data;
+      onLogin({ token, businessId, businessName });
     } catch (error) {
       setMessage(error.response?.data?.error || 'Login failed');
       setLoading(false);
@@ -90,7 +88,7 @@ function Login({ onLogin }) {
             <motion.div 
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
-              className={`p-3 rounded-lg mb-4 text-center ${message.includes('Welcome') ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}
+              className={`p-3 rounded-lg mb-4 text-center bg-red-100 text-red-700`}
             >
               {message}
             </motion.div>

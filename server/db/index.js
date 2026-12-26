@@ -84,18 +84,18 @@ const createTables = async () => {
       called_at DATETIME,
       completed_at DATETIME,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+      expires_at DATETIME NOT NULL
     )`
   ];
 
   for (const query of queries) {
-    try {
-      await runQuery(query);
-      console.log('Table created/verified');
-    } catch (err) {
-      console.error('Error creating table:', err.message);
-    }
+    await runQuery(query);
   }
-  console.log('All tables setup complete');
 };
 
 module.exports = { db, runQuery, getQuery, allQuery, createTables };

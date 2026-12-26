@@ -62,7 +62,6 @@ function QueueManagement({ businessId }) {
     
     try {
       await api.post('/api/queue', {
-        businessId: parseInt(businessId),
         customerName: customerName,
         tokenNumber: nextToken
       });

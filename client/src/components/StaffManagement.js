@@ -41,7 +41,6 @@ function StaffManagement({ businessId }) {
         setMessage('Staff member updated successfully!');
       } else {
         await api.post('/api/staff', {
-          businessId: parseInt(businessId),
           name: formData.name,
           role: formData.role
         });

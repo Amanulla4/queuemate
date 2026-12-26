@@ -46,7 +46,6 @@ function ServiceManagement({ businessId }) {
       } else {
         // Add new service
         await api.post('/api/services', {
-          businessId: parseInt(businessId),
           name: formData.name,
           duration_minutes: parseInt(formData.duration_minutes),
           price: formData.price ? parseFloat(formData.price) : null

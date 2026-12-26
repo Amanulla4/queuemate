@@ -1,28 +1,36 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, useParams } from 'react-router-dom';
 import Register from './components/Register';
 import Login from './components/Login';
 import CustomerBooking from './components/CustomerBooking';
 import LiveQueueStatus from './components/LiveQueueStatus';
 import ProfessionalDashboard from './components/ProfessionalDashboard';
+import api, { loadSession, saveSession, clearSession } from './api';
 import './index.css';
 
 function App() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [businessId, setBusinessId] = useState(null);
-  const [businessName, setBusinessName] = useState('');
+  const [session, setSession] = useState(loadSession);
   const [showRegister, setShowRegister] = useState(false);
 
-  const handleLogin = (id, name) => {
-    setBusinessId(id);
-    setBusinessName(name);
-    setIsLoggedIn(true);
+  useEffect(() => {
+    const onExpired = () => setSession(null);
+    window.addEventListener('session-expired', onExpired);
+    return () => window.removeEventListener('session-expired', onExpired);
+  }, []);
+
+  const handleLogin = (newSession) => {
+    saveSession(newSession);
+    setSession(newSession);
   };
 
-  const handleLogout = () => {
-    setIsLoggedIn(false);
-    setBusinessId(null);
-    setBusinessName('');
+  const handleLogout = async () => {
+    try {
+      await api.post('/api/logout');
+    } catch (error) {
+      console.error('Error logging out:', error);
+    }
+    clearSession();
+    setSession(null);
   };
 
   return (
@@ -31,10 +39,10 @@ function App() {
         <Route path="/book/:businessId" element={<CustomerBookingWrapper />} />
         <Route path="/queue/:businessId" element={<LiveQueueStatusWrapper />} />
         <Route path="/" element={
-          isLoggedIn ? (
+          session ? (
             <ProfessionalDashboard 
-              businessId={businessId} 
-              businessName={businessName} 
+              businessId={session.businessId}
+              businessName={session.businessName}
               onLogout={handleLogout} 
             />
           ) : (
