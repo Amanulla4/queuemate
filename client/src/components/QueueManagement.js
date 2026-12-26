@@ -4,8 +4,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   UserPlusIcon, 
   UserGroupIcon, 
-  PhoneArrowDownLeftIcon,
-  CheckCircleIcon,
   XCircleIcon,
   ArrowPathIcon,
   SpeakerWaveIcon,
@@ -13,17 +11,18 @@ import {
   UserIcon
 } from '@heroicons/react/24/outline';
 
+// The database stores times in UTC without saying so
+const utcDate = (value) => new Date(value.replace(' ', 'T') + 'Z');
+
 function QueueManagement({ businessId }) {
-  const [queue, setQueue] = useState({ waiting: [], serving: null, completed: [], waitingCount: 0 });
+  const [queue, setQueue] = useState({ waiting: [], serving: null, completed: [], waitingCount: 0, servedToday: 0 });
   const [loading, setLoading] = useState(true);
   const [showAddForm, setShowAddForm] = useState(false);
   const [customerName, setCustomerName] = useState('');
-  const [nextToken, setNextToken] = useState(null);
   const [message, setMessage] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
 
   useEffect(() => {
-    fetchNextToken();
     fetchQueue();
     
     let interval;
@@ -47,31 +46,18 @@ function QueueManagement({ businessId }) {
     }
   };
 
-  const fetchNextToken = async () => {
-    try {
-      const response = await api.get(`/api/queue/next-token/${businessId}`);
-      setNextToken(response.data.nextToken);
-    } catch (error) {
-      console.error('Error fetching next token:', error);
-    }
-  };
-
   const addToQueue = async (e) => {
     e.preventDefault();
     if (!customerName.trim()) return;
     
     try {
-      await api.post('/api/queue', {
-        customerName: customerName,
-        tokenNumber: nextToken
-      });
-      
-      setMessage(`✓ Token #${nextToken} added for ${customerName}`);
+      const response = await api.post('/api/queue', { customerName });
+
+      setMessage(`✓ Token #${response.data.tokenNumber} added for ${customerName}`);
       setCustomerName('');
       setShowAddForm(false);
       fetchQueue();
-      fetchNextToken();
-      
+        
       setTimeout(() => setMessage(''), 3000);
     } catch (error) {
       setMessage('Error adding customer to queue');
@@ -223,13 +209,7 @@ function QueueManagement({ businessId }) {
                     autoFocus
                   />
                 </div>
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Token Number
-                  </label>
-                  <div className="text-3xl font-bold text-indigo-600">#{nextToken}</div>
-                  <p className="text-xs text-gray-500 mt-1">Auto-assigned</p>
-                </div>
+                <p className="text-xs text-gray-500 mb-4">The token number is assigned when you add the customer.</p>
                 <div className="flex gap-3">
                   <button
                     type="submit"
@@ -320,7 +300,7 @@ function QueueManagement({ businessId }) {
                     <div>
                       <p className="font-semibold text-gray-800">{customer.customer_name}</p>
                       <p className="text-xs text-gray-500">
-                        Added {new Date(customer.created_at).toLocaleTimeString()}
+                        Added {utcDate(customer.created_at).toLocaleTimeString()}
                       </p>
                     </div>
                   </div>
@@ -372,7 +352,7 @@ function QueueManagement({ businessId }) {
                       </p>
                     </div>
                     <span className="text-xs text-gray-400">
-                      {customer.completed_at ? new Date(customer.completed_at).toLocaleTimeString() : ''}
+                      {customer.completed_at ? utcDate(customer.completed_at).toLocaleTimeString() : ''}
                     </span>
                   </div>
                 </div>
@@ -389,7 +369,7 @@ function QueueManagement({ businessId }) {
           <p className="text-sm text-gray-500">Waiting</p>
         </div>
         <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 text-center">
-          <p className="text-2xl font-bold text-green-600">{queue.completed.length}</p>
+          <p className="text-2xl font-bold text-green-600">{queue.servedToday}</p>
           <p className="text-sm text-gray-500">Served Today</p>
         </div>
       </div>

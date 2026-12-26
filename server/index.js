@@ -5,6 +5,7 @@ const fs = require('fs');
 require('dotenv').config();
 const { runQuery, getQuery, allQuery, createTables } = require('./db');
 const auth = require('./auth');
+const { now } = require('./time');
 
 const { requireAuth } = auth;
 
@@ -355,225 +356,161 @@ app.get('/api/appointments/details/:appointmentId', requireAuth, async (req, res
 });
 
 // ============ QUEUE/TOKEN SYSTEM ============
+// Token numbers restart every day, so every lookup is limited to today's tokens.
+
+const MINUTES_PER_CUSTOMER = 10;
+
+const getServing = (businessId, columns = '*') => getQuery(
+  `SELECT ${columns} FROM queue_tokens
+   WHERE business_id = ? AND token_date = ? AND status = 'serving'
+   ORDER BY called_at DESC, id DESC LIMIT 1`,
+  [businessId, now().date]
+);
 
 // Get current queue for a business
 app.get('/api/queue/:businessId', requireAuth, async (req, res) => {
-  const { businessId } = req.params;
+  const { businessId } = req;
+  const today = now().date;
 
-  // Get all waiting tokens
-  const waitingTokens = await allQuery(
+  const waiting = await allQuery(
     `SELECT * FROM queue_tokens
-     WHERE business_id = ? AND status = 'waiting'
+     WHERE business_id = ? AND token_date = ? AND status = 'waiting'
      ORDER BY token_number ASC`,
-    [businessId]
+    [businessId, today]
   );
-
-  // Get currently serving token
-  const servingToken = await getQuery(
+  const completed = await allQuery(
     `SELECT * FROM queue_tokens
-     WHERE business_id = ? AND status = 'serving'
-     ORDER BY created_at DESC LIMIT 1`,
-    [businessId]
+     WHERE business_id = ? AND token_date = ? AND status IN ('completed', 'skipped', 'cancelled')
+     ORDER BY completed_at DESC, id DESC LIMIT 5`,
+    [businessId, today]
   );
-
-  // Get last 5 completed tokens
-  const completedTokens = await allQuery(
-    `SELECT * FROM queue_tokens
-     WHERE business_id = ? AND status IN ('completed', 'skipped', 'cancelled')
-     ORDER BY completed_at DESC LIMIT 5`,
-    [businessId]
-  );
-
-  res.json({
-    waiting: waitingTokens,
-    serving: servingToken,
-    completed: completedTokens,
-    waitingCount: waitingTokens.length
-  });
-});
-
-// Generate next token number
-app.get('/api/queue/next-token/:businessId', requireAuth, async (req, res) => {
-  const { businessId } = req.params;
-
-  // Get the highest token number for today
-  const today = new Date().toISOString().split('T')[0];
-  const lastToken = await getQuery(
-    `SELECT MAX(token_number) as max_token FROM queue_tokens
-     WHERE business_id = ? AND date(created_at) = ?`,
+  const served = await getQuery(
+    `SELECT COUNT(*) as count FROM queue_tokens
+     WHERE business_id = ? AND token_date = ? AND status = 'completed'`,
     [businessId, today]
   );
 
-  const nextNumber = (lastToken?.max_token || 0) + 1;
-  res.json({ nextToken: nextNumber });
-});
-
-// Add a new walk-in customer to queue
-app.post('/api/queue', requireAuth, async (req, res) => {
-  const { businessId } = req;
-  const { customerName, tokenNumber } = req.body || {};
-
-  if (!customerName || !tokenNumber) {
-    return res.status(400).json({ error: 'Missing required fields' });
-  }
-
-  const result = await runQuery(
-    `INSERT INTO queue_tokens (business_id, customer_name, token_number, status)
-     VALUES (?, ?, ?, 'waiting')`,
-    [businessId, customerName, tokenNumber]
-  );
-
-  res.status(201).json({
-    message: 'Customer added to queue',
-    tokenId: result.lastID,
-    tokenNumber: tokenNumber
-  });
-});
-
-// Call next customer (update status to serving)
-app.put('/api/queue/call-next/:businessId', requireAuth, async (req, res) => {
-  const { businessId } = req.params;
-
-  // Get the next waiting customer
-  const nextCustomer = await getQuery(
-    `SELECT * FROM queue_tokens
-     WHERE business_id = ? AND status = 'waiting'
-     ORDER BY token_number ASC LIMIT 1`,
-    [businessId]
-  );
-
-  if (!nextCustomer) {
-    return res.status(404).json({ error: 'No customers in queue' });
-  }
-
-  // Update to serving status
-  const result = await runQuery(
-    `UPDATE queue_tokens SET status = 'serving', called_at = CURRENT_TIMESTAMP
-     WHERE id = ?`,
-    [nextCustomer.id]
-  );
-  if (!result.changes) return res.status(404).json({ error: 'Not found' });
   res.json({
-    message: 'Next customer called',
-    customer: nextCustomer
+    waiting,
+    serving: (await getServing(businessId)) || null,
+    completed,
+    waitingCount: waiting.length,
+    servedToday: served.count
   });
 });
 
-// Complete serving a customer
-app.put('/api/queue/complete/:tokenId', requireAuth, async (req, res) => {
-  const { tokenId } = req.params;
+// Add a new walk-in customer. The number is picked inside the insert itself,
+// so two reception screens can never get the same one.
+app.post('/api/queue', requireAuth, async (req, res) => {
+  const { customerName } = req.body || {};
+  if (typeof customerName !== 'string' || !customerName.trim()) {
+    return res.status(400).json({ error: 'Customer name is required' });
+  }
 
-  const result = await runQuery(
-    `UPDATE queue_tokens SET status = 'completed', completed_at = CURRENT_TIMESTAMP
-     WHERE id = ?`,
-    [tokenId, req.businessId]
+  const today = now().date;
+  const token = await getQuery(
+    `INSERT INTO queue_tokens (business_id, customer_name, token_date, status, token_number)
+     SELECT ?, ?, ?, 'waiting', COALESCE(MAX(token_number), 0) + 1
+     FROM queue_tokens WHERE business_id = ? AND token_date = ?
+     RETURNING id, token_number`,
+    [req.businessId, customerName.trim(), today, req.businessId, today]
   );
-  if (!result.changes) return res.status(404).json({ error: 'Not found' });
-  res.json({ message: 'Customer marked as completed' });
+  res.status(201).json({ message: 'Customer added to queue', tokenId: token.id, tokenNumber: token.token_number });
 });
 
-// Skip a customer
-app.put('/api/queue/skip/:tokenId', requireAuth, async (req, res) => {
-  const { tokenId } = req.params;
+// Call next customer. Whoever is being served is completed in the same step.
+app.put('/api/queue/call-next/:businessId', requireAuth, async (req, res) => {
+  const { businessId } = req;
+  const today = now().date;
 
   const result = await runQuery(
-    `UPDATE queue_tokens SET status = 'skipped', completed_at = CURRENT_TIMESTAMP
-     WHERE id = ?`,
-    [tokenId, req.businessId]
+    `UPDATE queue_tokens SET
+       called_at = CASE status WHEN 'waiting' THEN CURRENT_TIMESTAMP ELSE called_at END,
+       completed_at = CASE status WHEN 'serving' THEN CURRENT_TIMESTAMP ELSE completed_at END,
+       status = CASE status WHEN 'serving' THEN 'completed' ELSE 'serving' END
+     WHERE business_id = $business AND token_date = $today
+       AND EXISTS (SELECT 1 FROM queue_tokens
+                   WHERE business_id = $business AND token_date = $today AND status = 'waiting')
+       AND (status = 'serving' OR id = (
+         SELECT id FROM queue_tokens
+         WHERE business_id = $business AND token_date = $today AND status = 'waiting'
+         ORDER BY token_number ASC LIMIT 1))`,
+    { $business: businessId, $today: today }
   );
-  if (!result.changes) return res.status(404).json({ error: 'Not found' });
-  res.json({ message: 'Customer skipped' });
+  if (!result.changes) return res.status(404).json({ error: 'No customers in queue' });
+
+  res.json({ message: 'Next customer called', customer: await getServing(businessId) });
 });
 
-// Remove customer from queue (cancel)
-app.delete('/api/queue/:tokenId', requireAuth, async (req, res) => {
-  const { tokenId } = req.params;
-
+// Move one token to a finished status, if it is still in one of the given statuses
+const finishToken = (status, from, message) => async (req, res) => {
   const result = await runQuery(
-    `UPDATE queue_tokens SET status = 'cancelled', completed_at = CURRENT_TIMESTAMP
-     WHERE id = ?`,
-    [tokenId, req.businessId]
+    `UPDATE queue_tokens SET status = ?, completed_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND business_id = ? AND status IN (${from.map(() => '?').join(', ')})`,
+    [status, req.params.tokenId, req.businessId, ...from]
   );
-  if (!result.changes) return res.status(404).json({ error: 'Not found' });
-  res.json({ message: 'Customer removed from queue' });
-});
+  if (!result.changes) return res.status(404).json({ error: 'This token is no longer active' });
+  res.json({ message });
+};
+
+app.put('/api/queue/complete/:tokenId', requireAuth,
+  finishToken('completed', ['serving'], 'Customer marked as completed'));
+app.put('/api/queue/skip/:tokenId', requireAuth,
+  finishToken('skipped', ['waiting', 'serving'], 'Customer skipped'));
+app.delete('/api/queue/:tokenId', requireAuth,
+  finishToken('cancelled', ['waiting', 'serving'], 'Customer removed from queue'));
 
 // ============ CUSTOMER QUEUE VIEW ============
+// Public pages show token numbers only. Customer names stay private.
 
-// Get queue position for a specific token
 app.get('/api/public/queue-position/:businessId/:tokenNumber', async (req, res) => {
   const { businessId, tokenNumber } = req.params;
+  const today = now().date;
 
-  // Find the token
   const token = await getQuery(
-    `SELECT * FROM queue_tokens
-     WHERE business_id = ? AND token_number = ?`,
-    [businessId, tokenNumber]
+    `SELECT token_number, status FROM queue_tokens
+     WHERE business_id = ? AND token_date = ? AND token_number = ?`,
+    [businessId, today, tokenNumber]
   );
+  if (!token) return res.status(404).json({ error: 'Token not found for today' });
 
-  if (!token) {
-    return res.status(404).json({ error: 'Token not found' });
-  }
-
-  // Count how many waiting customers are ahead
   const position = await getQuery(
     `SELECT COUNT(*) as ahead FROM queue_tokens
-     WHERE business_id = ? AND status = 'waiting' AND token_number < ?`,
-    [businessId, tokenNumber]
+     WHERE business_id = ? AND token_date = ? AND status = 'waiting' AND token_number < ?`,
+    [businessId, today, token.token_number]
   );
-
-  // Get currently serving token
-  const serving = await getQuery(
-    `SELECT token_number, customer_name FROM queue_tokens
-     WHERE business_id = ? AND status = 'serving'
-     ORDER BY called_at DESC LIMIT 1`,
-    [businessId]
-  );
-
-  // Estimate wait time (assuming 10 minutes per customer)
-  const estimatedWaitMinutes = (position?.ahead || 0) * 10;
+  const serving = await getServing(businessId, 'token_number');
 
   res.json({
-    token: token,
-    positionAhead: position?.ahead || 0,
-    currentServing: serving,
-    estimatedWaitMinutes: estimatedWaitMinutes,
+    token,
+    positionAhead: position.ahead,
+    currentServing: serving || null,
+    // Whoever is at the counter still has to finish too
+    estimatedWaitMinutes: (position.ahead + (serving ? 1 : 0)) * MINUTES_PER_CUSTOMER,
     status: token.status
   });
 });
 
-// Get public queue overview for a business
 app.get('/api/public/queue-overview/:businessId', async (req, res) => {
   const { businessId } = req.params;
+  const today = now().date;
 
-  // Get last 5 called tokens
-  const recent = await allQuery(
-    `SELECT token_number, customer_name, status, called_at, completed_at
-     FROM queue_tokens
-     WHERE business_id = ? AND status IN ('serving', 'completed')
-     ORDER BY called_at DESC LIMIT 5`,
-    [businessId]
+  const recentActivity = await allQuery(
+    `SELECT token_number, status, called_at, completed_at FROM queue_tokens
+     WHERE business_id = ? AND token_date = ? AND status IN ('serving', 'completed')
+     ORDER BY called_at DESC, id DESC LIMIT 5`,
+    [businessId, today]
   );
-
-  // Get current waiting count
-  const waitingCount = await getQuery(
+  const waiting = await getQuery(
     `SELECT COUNT(*) as count FROM queue_tokens
-     WHERE business_id = ? AND status = 'waiting'`,
-    [businessId]
-  );
-
-  // Get currently serving
-  const serving = await getQuery(
-    `SELECT token_number, customer_name FROM queue_tokens
-     WHERE business_id = ? AND status = 'serving'
-     ORDER BY called_at DESC LIMIT 1`,
-    [businessId]
+     WHERE business_id = ? AND token_date = ? AND status = 'waiting'`,
+    [businessId, today]
   );
 
   res.json({
-    waitingCount: waitingCount?.count || 0,
-    currentlyServing: serving,
-    recentActivity: recent
+    waitingCount: waiting.count,
+    currentlyServing: (await getServing(businessId, 'token_number')) || null,
+    recentActivity
   });
 });
 

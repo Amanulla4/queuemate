@@ -33,6 +33,14 @@ const allQuery = (query, params = []) => {
   });
 };
 
+// Returns true if the column was missing and has been added
+const addColumn = async (table, column, type) => {
+  const columns = await allQuery(`PRAGMA table_info(${table})`);
+  if (columns.some((c) => c.name === column)) return false;
+  await runQuery(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  return true;
+};
+
 // Create tables function
 const createTables = async () => {
   const queries = [
@@ -79,6 +87,7 @@ const createTables = async () => {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       business_id INTEGER REFERENCES businesses(id) ON DELETE CASCADE,
       token_number INTEGER NOT NULL,
+      token_date TEXT,
       customer_name TEXT,
       status TEXT DEFAULT 'waiting',
       called_at DATETIME,
@@ -96,6 +105,12 @@ const createTables = async () => {
   for (const query of queries) {
     await runQuery(query);
   }
+
+  // Upgrades for databases created by older versions
+  if (await addColumn('queue_tokens', 'token_date', 'TEXT')) {
+    await runQuery('UPDATE queue_tokens SET token_date = date(created_at)');
+  }
+  await runQuery('CREATE INDEX IF NOT EXISTS idx_queue_day ON queue_tokens (business_id, token_date)');
 };
 
 module.exports = { db, runQuery, getQuery, allQuery, createTables };

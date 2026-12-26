@@ -220,7 +220,6 @@ function LiveQueueStatus({ businessId }) {
                   </div>
                   <div>
                     <h2 className="text-2xl font-bold">Token #{queueStatus.token.token_number}</h2>
-                    <p className="text-white/90">{queueStatus.token.customer_name}</p>
                   </div>
                 </div>
                 <div className="text-right">
@@ -270,9 +269,6 @@ function LiveQueueStatus({ businessId }) {
                 {overview?.currentlyServing ? `#${overview.currentlyServing.token_number}` : 'None'}
               </p>
               <p className="text-sm text-gray-600">Currently Serving</p>
-              {overview?.currentlyServing && (
-                <p className="text-xs text-gray-500 mt-1">{overview.currentlyServing.customer_name}</p>
-              )}
             </div>
           </div>
 
@@ -287,7 +283,6 @@ function LiveQueueStatus({ businessId }) {
                 {overview.recentActivity.map((activity, index) => (
                   <div key={index} className="flex justify-between items-center text-sm border-b border-gray-100 pb-2">
                     <span className="font-medium">Token #{activity.token_number}</span>
-                    <span className="text-gray-500">{activity.customer_name}</span>
                     <span className={`text-xs px-2 py-0.5 rounded-full ${
                       activity.status === 'serving' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'
                     }`}>
