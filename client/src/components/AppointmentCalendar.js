@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api';
+import { localDate } from '../dates';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ChevronLeftIcon, 
@@ -33,13 +34,13 @@ function AppointmentCalendar({ businessId }) {
         const start = new Date(currentDate);
         const day = start.getDay();
         start.setDate(start.getDate() - day);
-        startDate = start.toISOString().split('T')[0];
+        startDate = localDate(start);
         
         const end = new Date(start);
         end.setDate(start.getDate() + 6);
-        endDate = end.toISOString().split('T')[0];
+        endDate = localDate(end);
       } else {
-        startDate = currentDate.toISOString().split('T')[0];
+        startDate = localDate(currentDate);
         endDate = startDate;
       }
       
@@ -62,7 +63,7 @@ function AppointmentCalendar({ businessId }) {
         setSelectedAppointment(null);
       }
     } catch (error) {
-      console.error('Error updating status:', error);
+      alert(error.response?.data?.error || 'Could not update the appointment');
     }
   };
 
@@ -81,7 +82,7 @@ function AppointmentCalendar({ businessId }) {
   };
 
   const getAppointmentsForDate = (date) => {
-    const dateStr = date.toISOString().split('T')[0];
+    const dateStr = localDate(date);
     return appointments.filter(a => a.date === dateStr);
   };
 

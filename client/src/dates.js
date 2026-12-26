@@ -1,0 +1,3 @@
+// YYYY-MM-DD in the viewer's own timezone (toISOString would use UTC)
+export const localDate = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

@@ -79,6 +79,7 @@ const createTables = async () => {
       customer_phone TEXT,
       date TEXT NOT NULL,
       time TEXT NOT NULL,
+      duration_minutes INTEGER,
       status TEXT DEFAULT 'confirmed',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`,
@@ -109,6 +110,10 @@ const createTables = async () => {
   // Upgrades for databases created by older versions
   if (await addColumn('queue_tokens', 'token_date', 'TEXT')) {
     await runQuery('UPDATE queue_tokens SET token_date = date(created_at)');
+  }
+  if (await addColumn('appointments', 'duration_minutes', 'INTEGER')) {
+    await runQuery(`UPDATE appointments SET duration_minutes =
+      COALESCE((SELECT duration_minutes FROM services WHERE id = service_id), 60)`);
   }
   await runQuery('CREATE INDEX IF NOT EXISTS idx_queue_day ON queue_tokens (business_id, token_date)');
 };

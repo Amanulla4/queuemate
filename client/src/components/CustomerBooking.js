@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api';
+import { localDate } from '../dates';
 
 function CustomerBooking({ businessId }) {
   const [business, setBusiness] = useState(null);
@@ -38,9 +39,11 @@ function CustomerBooking({ businessId }) {
     }
   };
 
-  const fetchAvailableSlots = async (date) => {
+  const fetchAvailableSlots = async (date, staffId) => {
     try {
-      const response = await api.get(`/api/public/available-slots/${businessId}?date=${date}`);
+      const response = await api.get(`/api/public/available-slots/${businessId}`, {
+        params: { date, serviceId: formData.serviceId, staffId: staffId || undefined }
+      });
       setAvailableSlots(response.data.availableSlots);
     } catch (error) {
       console.error('Error fetching slots:', error);
@@ -55,7 +58,13 @@ function CustomerBooking({ businessId }) {
 
   const handleDateChange = (date) => {
     setFormData({ ...formData, date, time: '' });
-    fetchAvailableSlots(date);
+    fetchAvailableSlots(date, formData.staffId);
+  };
+
+  const handleStaffChange = (e) => {
+    const staffId = e.target.value;
+    setFormData({ ...formData, staffId, time: '' });
+    if (formData.date) fetchAvailableSlots(formData.date, staffId);
   };
 
   const handleTimeSelect = (time) => {
@@ -84,9 +93,11 @@ function CustomerBooking({ businessId }) {
       });
 
       setMessage(response.data.message);
+      setFormData({ ...formData, staffId: response.data.bookingDetails.staffId || '' });
       setStep(4);
     } catch (error) {
       setMessage(error.response?.data?.error || 'Booking failed. Please try again.');
+      fetchAvailableSlots(formData.date, formData.staffId);
     } finally {
       setSubmitting(false);
     }
@@ -177,13 +188,30 @@ function CustomerBooking({ businessId }) {
               <button onClick={() => setStep(1)} style={backButtonStyle}>← Back to Services</button>
               <h2>Select date and time</h2>
               
+              {staff.length > 0 && (
+                <div style={formGroupStyle}>
+                  <label>Preferred Staff (Optional)</label>
+                  <select
+                    name="staffId"
+                    value={formData.staffId}
+                    onChange={handleStaffChange}
+                    style={inputStyle}
+                  >
+                    <option value="">Any available staff</option>
+                    {staff.map(member => (
+                      <option key={member.id} value={member.id}>{member.name} - {member.role || 'Staff'}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div style={formGroupStyle}>
                 <label>Select Date</label>
                 <input
                   type="date"
                   value={formData.date}
                   onChange={(e) => handleDateChange(e.target.value)}
-                  min={new Date().toISOString().split('T')[0]}
+                  min={localDate()}
                   style={inputStyle}
                   required
                 />
@@ -209,30 +237,13 @@ function CustomerBooking({ businessId }) {
                   </div>
                 </div>
               )}
-
-              {staff.length > 0 && (
-                <div style={formGroupStyle}>
-                  <label>Preferred Staff (Optional)</label>
-                  <select
-                    name="staffId"
-                    value={formData.staffId}
-                    onChange={handleInputChange}
-                    style={inputStyle}
-                  >
-                    <option value="">Any available staff</option>
-                    {staff.map(member => (
-                      <option key={member.id} value={member.id}>{member.name} - {member.role || 'Staff'}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
             </div>
           )}
 
           {/* Step 3: Customer Details */}
           {step === 3 && (
             <div>
-              <button onClick={() => setStep(2)} style={backButtonStyle}>← Back to Date/Time</button>
+              <button onClick={() => { setMessage(''); setStep(2); }} style={backButtonStyle}>← Back to Date/Time</button>
               <h2>Your details</h2>
               
               <form onSubmit={handleSubmit}>
@@ -257,7 +268,7 @@ function CustomerBooking({ businessId }) {
                     value={formData.customerPhone}
                     onChange={handleInputChange}
                     style={inputStyle}
-                    placeholder="For SMS reminders (optional)"
+                    placeholder="So the business can reach you (optional)"
                   />
                 </div>
 

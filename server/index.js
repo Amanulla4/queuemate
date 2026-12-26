@@ -5,6 +5,7 @@ const fs = require('fs');
 require('dotenv').config();
 const { runQuery, getQuery, allQuery, createTables } = require('./db');
 const auth = require('./auth');
+const slots = require('./slots');
 const { now } = require('./time');
 
 const { requireAuth } = auth;
@@ -232,62 +233,59 @@ app.get('/api/public/business/:businessId', async (req, res) => {
 
 // Create a new appointment (public booking)
 app.post('/api/public/appointments', async (req, res) => {
-  const { businessId, serviceId, staffId, customerName, customerPhone, date, time } = req.body;
+  const { businessId, serviceId, staffId, customerName, customerPhone, date, time } = req.body || {};
 
-  if (!businessId || !serviceId || !customerName || !date || !time) {
+  if (!businessId || !serviceId || typeof customerName !== 'string' || !customerName.trim() || !date || !time) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
+  if (!slots.isDate(date) || !/^\d{2}:\d{2}(:00)?$/.test(time)) {
+    return res.status(400).json({ error: 'Invalid date or time' });
+  }
 
-  // Check if slot is already booked
-  const existingAppointment = await getQuery(
-    'SELECT id FROM appointments WHERE business_id = ? AND staff_id = ? AND date = ? AND time = ? AND status != "cancelled"',
-    [businessId, staffId || null, date, time]
-  );
+  const service = await slots.getService(businessId, serviceId);
+  if (!service) return res.status(400).json({ error: 'This service is not available' });
 
-  if (existingAppointment) {
+  const start = slots.toMinutes(time);
+  const duration = service.duration_minutes;
+  if (!slots.possibleStarts(date, duration).includes(start)) {
+    return res.status(400).json({ error: 'This time is not available. Please choose another time.' });
+  }
+
+  const booking = await slots.oneAtATime(async () => {
+    const freeStaff = await slots.loadDay(businessId, date);
+    const assigned = freeStaff(start, duration, Number(staffId) || null);
+    if (assigned === undefined) return null;
+    const result = await runQuery(
+      `INSERT INTO appointments
+         (business_id, service_id, staff_id, customer_name, customer_phone, date, time, duration_minutes, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
+      [businessId, serviceId, assigned, customerName.trim(), customerPhone || null, date, `${slots.toTime(start)}:00`, duration]
+    );
+    return { id: result.lastID, staffId: assigned };
+  });
+  if (!booking) {
     return res.status(409).json({ error: 'This time slot is already booked. Please choose another time.' });
   }
 
-  const result = await runQuery(
-    `INSERT INTO appointments (business_id, service_id, staff_id, customer_name, customer_phone, date, time, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
-    [businessId, serviceId, staffId || null, customerName, customerPhone || null, date, time]
-  );
-
   res.status(201).json({
     message: 'Appointment booked successfully!',
-    appointmentId: result.lastID,
-    bookingDetails: { customerName, date, time }
+    appointmentId: booking.id,
+    bookingDetails: { customerName, date, time, staffId: booking.staffId }
   });
 });
 
-// Get available time slots for a business (simplified for MVP)
+// Get available time slots for a service, optionally with one staff member
 app.get('/api/public/available-slots/:businessId', async (req, res) => {
   const { businessId } = req.params;
-  const { date } = req.query;
+  const { date, serviceId, staffId } = req.query;
 
-  if (!date) {
-    return res.status(400).json({ error: 'Date is required' });
-  }
+  if (!slots.isDate(date)) return res.status(400).json({ error: 'A valid date is required' });
+  const service = await slots.getService(businessId, serviceId);
+  if (!service) return res.status(400).json({ error: 'This service is not available' });
 
-  // Get all booked times for this date
-  const bookedAppointments = await allQuery(
-    'SELECT time FROM appointments WHERE business_id = ? AND date = ? AND status != "cancelled"',
-    [businessId, date]
-  );
-
-  const bookedTimes = bookedAppointments.map(a => a.time);
-
-  // Generate available time slots (9 AM to 6 PM, hourly)
-  const allTimeSlots = [];
-  for (let hour = 9; hour <= 17; hour++) {
-    const timeSlot = `${hour.toString().padStart(2, '0')}:00:00`;
-    if (!bookedTimes.includes(timeSlot)) {
-      allTimeSlots.push(timeSlot.substring(0, 5)); // Format as "HH:MM"
-    }
-  }
-
-  res.json({ availableSlots: allTimeSlots });
+  res.json({
+    availableSlots: await slots.availableSlots(businessId, date, service.duration_minutes, Number(staffId) || null)
+  });
 });
 
 // ============ APPOINTMENT MANAGEMENT ============
@@ -298,7 +296,7 @@ app.get('/api/appointments/:businessId', requireAuth, async (req, res) => {
   const { startDate, endDate } = req.query;
 
   let query = `
-    SELECT a.*, s.name as service_name, st.name as staff_name
+    SELECT a.*, s.name as service_name, s.price, st.name as staff_name
     FROM appointments a
     LEFT JOIN services s ON a.service_id = s.id
     LEFT JOIN staff st ON a.staff_id = st.id
@@ -327,11 +325,19 @@ app.put('/api/appointments/:appointmentId/status', requireAuth, async (req, res)
     return res.status(400).json({ error: 'Invalid status' });
   }
 
-  const result = await runQuery(
-    'UPDATE appointments SET status = ? WHERE id = ? AND business_id = ?',
-    [status, appointmentId, req.businessId]
-  );
-  if (!result.changes) return res.status(404).json({ error: 'Not found' });
+  const updated = await slots.oneAtATime(async () => {
+    const apt = await getQuery('SELECT * FROM appointments WHERE id = ? AND business_id = ?', [appointmentId, req.businessId]);
+    if (!apt) return 404;
+    // Bringing back a cancelled booking must not clash with one made since
+    if (status === 'confirmed' && ['cancelled', 'no-show'].includes(apt.status)) {
+      const freeStaff = await slots.loadDay(req.businessId, apt.date, apt.id);
+      if (freeStaff(slots.toMinutes(apt.time), apt.duration_minutes, apt.staff_id) === undefined) return 409;
+    }
+    await runQuery('UPDATE appointments SET status = ? WHERE id = ?', [status, apt.id]);
+    return 200;
+  });
+  if (updated === 404) return res.status(404).json({ error: 'Not found' });
+  if (updated === 409) return res.status(409).json({ error: 'This time has since been booked by someone else' });
   res.json({ message: 'Appointment status updated' });
 });
 
@@ -340,7 +346,7 @@ app.get('/api/appointments/details/:appointmentId', requireAuth, async (req, res
   const { appointmentId } = req.params;
 
   const appointment = await getQuery(`
-    SELECT a.*, s.name as service_name, s.duration_minutes, s.price,
+    SELECT a.*, s.name as service_name, s.price,
            st.name as staff_name, b.business_name
     FROM appointments a
     LEFT JOIN services s ON a.service_id = s.id
