@@ -3,13 +3,15 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const { createClient } = require('@libsql/client');
 const { startServer } = require('./helpers');
 
-const query = (file, sql) => new Promise((resolve, reject) => {
-  const db = new sqlite3.Database(file);
-  db.all(sql, (err, rows) => db.close(() => (err ? reject(err) : resolve(rows))));
-});
+const query = async (file, sql) => {
+  const db = createClient({ url: `file:${file}` });
+  const { rows } = await db.execute(sql);
+  db.close();
+  return rows;
+};
 
 let s, a, b;
 before(async () => {

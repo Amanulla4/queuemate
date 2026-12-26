@@ -1,37 +1,21 @@
-const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 
-// Create SQLite database file
-const dbPath = process.env.DB_PATH || path.join(__dirname, 'queuemate.db');
-const db = new sqlite3.Database(dbPath);
-
-// Helper to run queries with promises
-const runQuery = (query, params = []) => {
-  return new Promise((resolve, reject) => {
-    db.run(query, params, function(err) {
-      if (err) reject(err);
-      else resolve(this);
+// A hosted Turso database when its address is set, otherwise a local SQLite file
+const remoteUrl = process.env.TURSO_DATABASE_URL;
+const db = remoteUrl
+  ? require('@libsql/client/http').createClient({ url: remoteUrl, authToken: process.env.TURSO_AUTH_TOKEN })
+  : require('@libsql/client').createClient({
+      url: `file:${process.env.DB_PATH || path.join(__dirname, 'queuemate.db')}`,
     });
-  });
+
+const runQuery = async (sql, args = []) => {
+  const result = await db.execute({ sql, args });
+  return { changes: result.rowsAffected, lastID: Number(result.lastInsertRowid) };
 };
 
-const getQuery = (query, params = []) => {
-  return new Promise((resolve, reject) => {
-    db.get(query, params, (err, row) => {
-      if (err) reject(err);
-      else resolve(row);
-    });
-  });
-};
+const allQuery = async (sql, args = []) => (await db.execute({ sql, args })).rows;
 
-const allQuery = (query, params = []) => {
-  return new Promise((resolve, reject) => {
-    db.all(query, params, (err, rows) => {
-      if (err) reject(err);
-      else resolve(rows);
-    });
-  });
-};
+const getQuery = async (sql, args = []) => (await allQuery(sql, args))[0];
 
 // Returns true if the column was missing and has been added
 const addColumn = async (table, column, type) => {
@@ -100,12 +84,16 @@ const createTables = async () => {
       token_hash TEXT PRIMARY KEY,
       business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
       expires_at DATETIME NOT NULL
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS login_failures (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL,
+      expires_at DATETIME NOT NULL
     )`
   ];
 
-  for (const query of queries) {
-    await runQuery(query);
-  }
+  await db.batch(queries, 'write');
 
   // Upgrades for databases created by older versions
   if (await addColumn('queue_tokens', 'token_date', 'TEXT')) {
@@ -118,4 +106,4 @@ const createTables = async () => {
   await runQuery('CREATE INDEX IF NOT EXISTS idx_queue_day ON queue_tokens (business_id, token_date)');
 };
 
-module.exports = { db, runQuery, getQuery, allQuery, createTables };
+module.exports = { runQuery, getQuery, allQuery, createTables };

@@ -1,6 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
-const sqlite3 = require('sqlite3');
+const { createClient } = require('@libsql/client');
 const { startServer } = require('./helpers');
 
 let s, a;
@@ -38,10 +38,9 @@ test('calling next on an empty queue leaves the current customer alone', async (
 });
 
 test('a new day starts again at 1 and ignores old tokens', async () => {
-  await new Promise((done) => {
-    const db = new sqlite3.Database(s.dbPath);
-    db.run("UPDATE queue_tokens SET token_date = '2020-01-01'", () => db.close(done));
-  });
+  const db = createClient({ url: `file:${s.dbPath}` });
+  await db.execute("UPDATE queue_tokens SET token_date = '2020-01-01'");
+  db.close();
   assert.equal((await position(1)).status, 404);
   assert.equal((await add('Today')).body.tokenNumber, 1);
   assert.equal((await position(1)).body.status, 'waiting');

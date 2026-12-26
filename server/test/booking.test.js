@@ -62,3 +62,10 @@ test('cancelling frees the slot, and it cannot be un-cancelled over a new bookin
   assert.equal((await book({ time, staffId })).status, 201);
   assert.equal((await set('confirmed')).status, 409);
 });
+
+test('deleting a service or staff member keeps its bookings', async () => {
+  const staff = (await s.call('GET', `/staff/${a.businessId}`, null, a.token)).body;
+  assert.equal((await s.call('DELETE', `/staff/${staff[0].id}`, null, a.token)).status, 200);
+  assert.equal((await s.call('DELETE', `/services/${short}`, null, a.token)).status, 200);
+  assert.equal((await s.call('GET', `/appointments/${a.businessId}`, null, a.token)).body.length, 5);
+});

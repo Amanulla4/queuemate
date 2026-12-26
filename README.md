@@ -25,13 +25,17 @@ cd client && npm test
 
 ## Deploy
 
+**Vercel:** connect the repository and add a Turso database (SQLite-compatible) to the project.
+The server needs `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`. Everything else is in `vercel.json`.
+
+**Any other host:** the server also serves the built website, so one host is enough.
+
 ```bash
 cd client && npm ci && npm run build
 cd ../server && npm ci --omit=dev && npm start
 ```
 
-The server also serves the built website, so one host is enough. SQLite is a file, so use a host
-with a persistent disk, point `DB_PATH` at it, and run a single server process.
+Without Turso, data is stored in a local SQLite file. Put it on a persistent disk with `DB_PATH`.
 
 ## How it behaves
 

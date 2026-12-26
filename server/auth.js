@@ -5,7 +5,7 @@ const { runQuery, getQuery, allQuery } = require('./db');
 const scrypt = promisify(crypto.scrypt);
 const SESSION_DAYS = 7;
 const MAX_FAILURES = 10;
-const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const FAILURE_WINDOW_MINUTES = 15;
 
 const hashPassword = async (password) => {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -60,24 +60,22 @@ const requireAuth = async (req, res, next) => {
   next();
 };
 
-// Slows down password guessing. Kept in memory, so it resets on restart.
-const failures = new Map();
-const loginBlocked = (key) => {
-  const entry = failures.get(key);
-  if (!entry) return false;
-  if (Date.now() - entry.since > FAILURE_WINDOW_MS) {
-    failures.delete(key);
-    return false;
-  }
-  return entry.count >= MAX_FAILURES;
+// Slows down password guessing. Stored in the database so it works across server instances.
+const loginBlocked = async (key) => {
+  const row = await getQuery(
+    "SELECT count FROM login_failures WHERE key = ? AND expires_at > datetime('now')", [key]
+  );
+  return !!row && row.count >= MAX_FAILURES;
 };
-const recordFailure = (key) => {
-  if (failures.size > 10000) failures.clear();
-  const entry = failures.get(key) || { count: 0, since: Date.now() };
-  entry.count += 1;
-  failures.set(key, entry);
+const recordFailure = async (key) => {
+  await runQuery("DELETE FROM login_failures WHERE expires_at <= datetime('now')");
+  await runQuery(
+    `INSERT INTO login_failures (key, count, expires_at) VALUES (?, 1, datetime('now', '+${FAILURE_WINDOW_MINUTES} minutes'))
+     ON CONFLICT (key) DO UPDATE SET count = count + 1`,
+    [key]
+  );
 };
-const clearFailures = (key) => failures.delete(key);
+const clearFailures = (key) => runQuery('DELETE FROM login_failures WHERE key = ?', [key]);
 
 module.exports = {
   hashPassword, verifyPassword, hashOldPasswords, createSession, endSession,

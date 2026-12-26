@@ -13,12 +13,29 @@ const { requireAuth } = auth;
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// On Vercel the visitor's address arrives in a header set by its proxy
+if (process.env.VERCEL) app.set('trust proxy', 1);
+
 app.use(cors());
 app.use(express.json());
 
+// Set up the database once, before the first request is answered. Try again if it failed.
+let ready;
+const setUp = () => {
+  ready = ready || createTables().then(auth.hashOldPasswords).catch((err) => {
+    ready = undefined;
+    throw err;
+  });
+  return ready;
+};
+app.use('/api', async (req, res, next) => {
+  await setUp();
+  next();
+});
+
 // Test database connection
 app.get('/api/test-db', async (req, res) => {
-  const result = await getQuery('SELECT datetime("now") as now');
+  const result = await getQuery('SELECT datetime(\'now\') as now');
   res.json({ message: 'Database connected', time: result.now });
 });
 
@@ -60,7 +77,7 @@ app.post('/api/login', async (req, res) => {
 
   const cleanEmail = email.trim().toLowerCase();
   const key = `${req.ip}|${cleanEmail}`;
-  if (auth.loginBlocked(key)) {
+  if (await auth.loginBlocked(key)) {
     return res.status(429).json({ error: 'Too many attempts. Please try again in 15 minutes.' });
   }
 
@@ -69,11 +86,11 @@ app.post('/api/login', async (req, res) => {
     [cleanEmail]
   );
   if (!business || !(await auth.verifyPassword(password, business.password))) {
-    auth.recordFailure(key);
+    await auth.recordFailure(key);
     return res.status(401).json({ error: 'Invalid email or password' });
   }
 
-  auth.clearFailures(key);
+  await auth.clearFailures(key);
   res.json({
     message: 'Login successful',
     token: await auth.createSession(business.id),
@@ -137,6 +154,8 @@ app.put('/api/services/:serviceId', requireAuth, async (req, res) => {
 app.delete('/api/services/:serviceId', requireAuth, async (req, res) => {
   const { serviceId } = req.params;
 
+  // Keep past bookings, just without the link to the deleted record
+  await runQuery('UPDATE appointments SET service_id = NULL WHERE service_id = ? AND business_id = ?', [serviceId, req.businessId]);
   const result = await runQuery('DELETE FROM services WHERE id = ? AND business_id = ?', [serviceId, req.businessId]);
   if (!result.changes) return res.status(404).json({ error: 'Not found' });
   res.json({ message: 'Service deleted' });
@@ -192,6 +211,8 @@ app.put('/api/staff/:staffId', requireAuth, async (req, res) => {
 app.delete('/api/staff/:staffId', requireAuth, async (req, res) => {
   const { staffId } = req.params;
 
+  // Keep past bookings, just without the link to the deleted record
+  await runQuery('UPDATE appointments SET staff_id = NULL WHERE staff_id = ? AND business_id = ?', [staffId, req.businessId]);
   const result = await runQuery('DELETE FROM staff WHERE id = ? AND business_id = ?', [staffId, req.businessId]);
   if (!result.changes) return res.status(404).json({ error: 'Not found' });
   res.json({ message: 'Staff deleted' });
@@ -251,18 +272,25 @@ app.post('/api/public/appointments', async (req, res) => {
     return res.status(400).json({ error: 'This time is not available. Please choose another time.' });
   }
 
-  const booking = await slots.oneAtATime(async () => {
+  // If someone else takes the chosen staff member first, look again for another free one
+  let booking = null;
+  while (!booking) {
     const freeStaff = await slots.loadDay(businessId, date);
     const assigned = freeStaff(start, duration, Number(staffId) || null);
-    if (assigned === undefined) return null;
+    if (assigned === undefined) break;
     const result = await runQuery(
       `INSERT INTO appointments
          (business_id, service_id, staff_id, customer_name, customer_phone, date, time, duration_minutes, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
-      [businessId, serviceId, assigned, customerName.trim(), customerPhone || null, date, `${slots.toTime(start)}:00`, duration]
+       SELECT :business, :service, :staff, :name, :phone, :date, :time, :duration, 'confirmed'
+       WHERE ${slots.NO_OVERLAP}`,
+      {
+        business: Number(businessId), service: service.id, staff: assigned, name: customerName.trim(),
+        phone: customerPhone ? String(customerPhone) : null, date, time: `${slots.toTime(start)}:00`, duration,
+        id: 0, start, end: start + duration,
+      }
     );
-    return { id: result.lastID, staffId: assigned };
-  });
+    if (result.changes) booking = { id: result.lastID, staffId: assigned };
+  }
   if (!booking) {
     return res.status(409).json({ error: 'This time slot is already booked. Please choose another time.' });
   }
@@ -294,13 +322,13 @@ app.get('/api/overview/:businessId', requireAuth, async (req, res) => {
   const today = now().date;
   res.json(await getQuery(
     `SELECT
-       (SELECT COUNT(*) FROM services WHERE business_id = $id) AS services,
-       (SELECT COUNT(*) FROM staff WHERE business_id = $id) AS staff,
+       (SELECT COUNT(*) FROM services WHERE business_id = :id) AS services,
+       (SELECT COUNT(*) FROM staff WHERE business_id = :id) AS staff,
        (SELECT COUNT(*) FROM appointments
-        WHERE business_id = $id AND date = $today AND status IN ('confirmed', 'completed')) AS appointmentsToday,
+        WHERE business_id = :id AND date = :today AND status IN ('confirmed', 'completed')) AS appointmentsToday,
        (SELECT COUNT(*) FROM queue_tokens
-        WHERE business_id = $id AND token_date = $today AND status = 'waiting') AS waitingNow`,
-    { $id: req.businessId, $today: today }
+        WHERE business_id = :id AND token_date = :today AND status = 'waiting') AS waitingNow`,
+    { id: req.businessId, today }
   ));
 });
 
@@ -341,19 +369,23 @@ app.put('/api/appointments/:appointmentId/status', requireAuth, async (req, res)
     return res.status(400).json({ error: 'Invalid status' });
   }
 
-  const updated = await slots.oneAtATime(async () => {
-    const apt = await getQuery('SELECT * FROM appointments WHERE id = ? AND business_id = ?', [appointmentId, req.businessId]);
-    if (!apt) return 404;
-    // Bringing back a cancelled booking must not clash with one made since
-    if (status === 'confirmed' && ['cancelled', 'no-show'].includes(apt.status)) {
-      const freeStaff = await slots.loadDay(req.businessId, apt.date, apt.id);
-      if (freeStaff(slots.toMinutes(apt.time), apt.duration_minutes, apt.staff_id) === undefined) return 409;
-    }
+  const apt = await getQuery('SELECT * FROM appointments WHERE id = ? AND business_id = ?', [appointmentId, req.businessId]);
+  if (!apt) return res.status(404).json({ error: 'Not found' });
+
+  // Bringing back a cancelled booking must not clash with one made since
+  if (['confirmed', 'completed'].includes(status) && ['cancelled', 'no-show'].includes(apt.status)) {
+    const start = slots.toMinutes(apt.time);
+    const result = await runQuery(
+      `UPDATE appointments SET status = :status WHERE id = :id AND ${slots.NO_OVERLAP}`,
+      {
+        status, id: apt.id, business: req.businessId, date: apt.date,
+        start, end: start + apt.duration_minutes, staff: apt.staff_id,
+      }
+    );
+    if (!result.changes) return res.status(409).json({ error: 'This time has since been booked by someone else' });
+  } else {
     await runQuery('UPDATE appointments SET status = ? WHERE id = ?', [status, apt.id]);
-    return 200;
-  });
-  if (updated === 404) return res.status(404).json({ error: 'Not found' });
-  if (updated === 409) return res.status(409).json({ error: 'This time has since been booked by someone else' });
+  }
   res.json({ message: 'Appointment status updated' });
 });
 
@@ -450,14 +482,14 @@ app.put('/api/queue/call-next/:businessId', requireAuth, async (req, res) => {
        called_at = CASE status WHEN 'waiting' THEN CURRENT_TIMESTAMP ELSE called_at END,
        completed_at = CASE status WHEN 'serving' THEN CURRENT_TIMESTAMP ELSE completed_at END,
        status = CASE status WHEN 'serving' THEN 'completed' ELSE 'serving' END
-     WHERE business_id = $business AND token_date = $today
+     WHERE business_id = :business AND token_date = :today
        AND EXISTS (SELECT 1 FROM queue_tokens
-                   WHERE business_id = $business AND token_date = $today AND status = 'waiting')
+                   WHERE business_id = :business AND token_date = :today AND status = 'waiting')
        AND (status = 'serving' OR id = (
          SELECT id FROM queue_tokens
-         WHERE business_id = $business AND token_date = $today AND status = 'waiting'
+         WHERE business_id = :business AND token_date = :today AND status = 'waiting'
          ORDER BY token_number ASC LIMIT 1))`,
-    { $business: businessId, $today: today }
+    { business: businessId, today }
   );
   if (!result.changes) return res.status(404).json({ error: 'No customers in queue' });
 
@@ -552,10 +584,14 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Something went wrong' });
 });
 
-createTables()
-  .then(auth.hashOldPasswords)
-  .then(() => app.listen(PORT, () => console.log(`Server running on port ${PORT}`)))
-  .catch((err) => {
-    console.error('Could not start:', err.message);
-    process.exit(1);
-  });
+// Vercel imports the app and handles requests itself. Anywhere else, start a normal server.
+if (require.main === module) {
+  setUp()
+    .then(() => app.listen(PORT, () => console.log(`Server running on port ${PORT}`)))
+    .catch((err) => {
+      console.error('Could not start:', err.message);
+      process.exit(1);
+    });
+}
+
+module.exports = app;

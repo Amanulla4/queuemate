@@ -60,12 +60,14 @@ const getService = (businessId, serviceId) => getQuery(
   [serviceId, businessId]
 );
 
-// Runs bookings one at a time, so two people can't pass the check for the same slot together
-let last = Promise.resolve();
-const oneAtATime = (task) => {
-  const run = last.then(task);
-  last = run.catch(() => {});
-  return run;
-};
+// SQL that is true when nothing overlaps a booking. Used inside the INSERT or UPDATE itself, so
+// two people can't pass the check together, even on different servers.
+// Named values needed: business, date, id (0 for a new booking), start, end, staff (null = no staff set up)
+const minutes = '(CAST(substr(b.time, 1, 2) AS INTEGER) * 60 + CAST(substr(b.time, 4, 2) AS INTEGER))';
+const NO_OVERLAP = `NOT EXISTS (
+  SELECT 1 FROM appointments b
+  WHERE b.business_id = :business AND b.date = :date AND b.id != :id AND b.status IN ${BLOCKING}
+    AND ${minutes} < :end AND :start < ${minutes} + b.duration_minutes
+    AND (:staff IS NULL OR b.staff_id = :staff))`;
 
-module.exports = { isDate, toMinutes, toTime, loadDay, possibleStarts, availableSlots, getService, oneAtATime };
+module.exports = { isDate, toMinutes, toTime, loadDay, possibleStarts, availableSlots, getService, NO_OVERLAP };
