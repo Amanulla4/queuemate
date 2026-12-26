@@ -23,6 +23,7 @@ function CustomerBooking({ businessId }) {
   // Fetch business data on load
   useEffect(() => {
     fetchBusinessData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId]);
 
   const fetchBusinessData = async () => {

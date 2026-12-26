@@ -23,6 +23,7 @@ function AppointmentCalendar({ businessId }) {
 
   useEffect(() => {
     fetchAppointments();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId, currentDate, view]);
 
   const fetchAppointments = async () => {
@@ -110,7 +111,7 @@ function AppointmentCalendar({ businessId }) {
   return (
     <div className="p-6">
       {/* Header */}
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap gap-4 justify-between items-center mb-6">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Appointment Calendar</h2>
           <p className="text-gray-500 mt-1">Manage and track all customer bookings</p>
@@ -180,7 +181,7 @@ function AppointmentCalendar({ businessId }) {
           {/* Calendar Grid */}
           <div className="lg:col-span-2">
             {view === 'week' ? (
-              <div className="grid grid-cols-7 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-7 gap-3">
                 {weekDates.map((date, index) => {
                   const dayAppointments = getAppointmentsForDate(date);
                   const isToday = date.toDateString() === new Date().toDateString();

@@ -36,6 +36,7 @@ function LiveQueueStatus({ businessId }) {
     return () => {
       if (interval) clearInterval(interval);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRefresh, searched, tokenNumber]);
 
   const fetchOverview = async () => {

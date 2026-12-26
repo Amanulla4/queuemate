@@ -13,6 +13,7 @@ function StaffManagement({ businessId }) {
 
   useEffect(() => {
     fetchStaff();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId]);
 
   const fetchStaff = async () => {

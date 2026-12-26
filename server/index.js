@@ -288,6 +288,22 @@ app.get('/api/public/available-slots/:businessId', async (req, res) => {
   });
 });
 
+// ============ DASHBOARD OVERVIEW ============
+
+app.get('/api/overview/:businessId', requireAuth, async (req, res) => {
+  const today = now().date;
+  res.json(await getQuery(
+    `SELECT
+       (SELECT COUNT(*) FROM services WHERE business_id = $id) AS services,
+       (SELECT COUNT(*) FROM staff WHERE business_id = $id) AS staff,
+       (SELECT COUNT(*) FROM appointments
+        WHERE business_id = $id AND date = $today AND status IN ('confirmed', 'completed')) AS appointmentsToday,
+       (SELECT COUNT(*) FROM queue_tokens
+        WHERE business_id = $id AND token_date = $today AND status = 'waiting') AS waitingNow`,
+    { $id: req.businessId, $today: today }
+  ));
+});
+
 // ============ APPOINTMENT MANAGEMENT ============
 
 // Get all appointments for a business

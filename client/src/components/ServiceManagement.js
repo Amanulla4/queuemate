@@ -15,6 +15,7 @@ function ServiceManagement({ businessId }) {
   // Fetch services when component loads
   useEffect(() => {
     fetchServices();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId]);
 
   const fetchServices = async () => {

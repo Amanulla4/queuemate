@@ -1,18 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import api from '../api';
 import { 
+  Bars3Icon,
   HomeIcon, 
   CalendarIcon, 
   UsersIcon, 
   LinkIcon, 
   ArrowRightOnRectangleIcon,
-  ChartBarIcon,
   ClockIcon,
-  CheckCircleIcon,
   SparklesIcon,
-  BuildingStorefrontIcon,
-  PhoneIcon,
-  EnvelopeIcon,
   UserGroupIcon
 } from '@heroicons/react/24/outline';
 import ServiceManagement from './ServiceManagement';
@@ -24,6 +21,9 @@ import QueueManagement from './QueueManagement';
 const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
   const [activeTab, setActiveTab] = useState('overview');
   const [greeting, setGreeting] = useState('');
+  const [overview, setOverview] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [copied, setCopied] = useState('');
 
   useEffect(() => {
     const hour = new Date().getHours();
@@ -32,30 +32,60 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
     else setGreeting('Good Evening');
   }, []);
 
+  useEffect(() => {
+    if (activeTab !== 'overview') return;
+    api.get(`/api/overview/${businessId}`)
+      .then((response) => setOverview(response.data))
+      .catch((error) => console.error('Error fetching overview:', error));
+  }, [activeTab, businessId]);
+
+  const links = [
+    { title: 'Booking page', text: 'Customers pick a service, date and time', path: `/book/${businessId}` },
+    { title: 'Queue status page', text: 'Walk-in customers check their token', path: `/queue/${businessId}` },
+  ].map((link) => ({ ...link, url: window.location.origin + link.path }));
+
+  const copyLink = async (url) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(url);
+      setTimeout(() => setCopied(''), 2000);
+    } catch {
+      window.prompt('Copy this link:', url);
+    }
+  };
+
   const navigation = [
     { name: 'Overview', id: 'overview', icon: HomeIcon, description: 'Business insights & metrics' },
     { name: 'Services', id: 'services', icon: CalendarIcon, description: 'Manage your offerings' },
     { name: 'Staff', id: 'staff', icon: UsersIcon, description: 'Team management' },
     { name: 'Appointments', id: 'appointments', icon: ClockIcon, description: 'View & manage bookings' },
     { name: 'Queue', id: 'queue', icon: UserGroupIcon, description: 'Walk-in queue management' },
-    { name: 'Booking Link', id: 'booking', icon: LinkIcon, description: 'Share with customers' },
+    { name: 'Customer Links', id: 'booking', icon: LinkIcon, description: 'Share with customers' },
   ];
 
   const stats = [
-    { label: 'Active Services', value: '0', icon: CalendarIcon, change: '+0', changeType: 'increase' },
-    { label: 'Staff Members', value: '0', icon: UsersIcon, change: '+0', changeType: 'increase' },
-    { label: 'Today\'s Appointments', value: '0', icon: ClockIcon, change: '0', changeType: 'neutral' },
-    { label: 'Completion Rate', value: '0%', icon: ChartBarIcon, change: '0%', changeType: 'neutral' },
+    { label: 'Active Services', value: overview?.services, icon: CalendarIcon },
+    { label: 'Staff Members', value: overview?.staff, icon: UsersIcon },
+    { label: 'Today\'s Appointments', value: overview?.appointmentsToday, icon: ClockIcon },
+    { label: 'Waiting in Queue', value: overview?.waitingNow, icon: UserGroupIcon },
   ];
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">
+      {/* Mobile top bar */}
+      <div className="lg:hidden sticky top-0 z-30 flex items-center gap-3 bg-white border-b border-gray-100 px-4 py-3">
+        <button onClick={() => setMenuOpen(true)} aria-label="Open menu" className="p-2 rounded-lg hover:bg-gray-100">
+          <Bars3Icon className="w-6 h-6 text-gray-700" />
+        </button>
+        <span className="font-semibold text-gray-800 truncate">{businessName}</span>
+      </div>
+      {menuOpen && <div className="lg:hidden fixed inset-0 bg-black/40 z-40" onClick={() => setMenuOpen(false)} />}
+
       {/* Sidebar */}
-      <motion.aside 
-        initial={{ x: -280 }}
-        animate={{ x: 0 }}
-        transition={{ duration: 0.3, type: 'spring', stiffness: 100 }}
-        className="fixed left-0 top-0 h-full w-80 bg-white/90 backdrop-blur-xl shadow-2xl z-50 border-r border-white/20"
+      <aside
+        className={`fixed left-0 top-0 h-full w-72 lg:w-80 overflow-y-auto bg-white shadow-2xl z-50 border-r border-gray-100 transition-transform lg:visible lg:translate-x-0 ${
+          menuOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'
+        }`}
       >
         <div className="flex flex-col h-full">
           {/* Logo Area */}
@@ -100,7 +130,7 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
                   key={item.id}
                   whileHover={{ x: 4 }}
                   whileTap={{ scale: 0.98 }}
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => { setActiveTab(item.id); setMenuOpen(false); }}
                   className={`w-full flex items-center gap-4 px-4 py-3 rounded-xl transition-all duration-200 group ${
                     isActive
                       ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-lg'
@@ -135,10 +165,10 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
             </motion.button>
           </div>
         </div>
-      </motion.aside>
+      </aside>
 
       {/* Main Content */}
-      <main className="ml-80 p-8">
+      <main className="lg:ml-80 p-4 lg:p-8">
         <AnimatePresence mode="wait">
           {activeTab === 'overview' && (
             <motion.div
@@ -171,14 +201,8 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
                         <div className="w-12 h-12 bg-gradient-to-br from-indigo-100 to-blue-100 rounded-xl flex items-center justify-center">
                           <Icon className="w-6 h-6 text-indigo-600" />
                         </div>
-                        <span className={`text-sm font-medium ${
-                          stat.changeType === 'increase' ? 'text-green-600' : 
-                          stat.changeType === 'decrease' ? 'text-red-600' : 'text-gray-500'
-                        }`}>
-                          {stat.change}
-                        </span>
                       </div>
-                      <p className="text-2xl font-bold text-gray-800">{stat.value}</p>
+                      <p className="text-2xl font-bold text-gray-800">{stat.value ?? '–'}</p>
                       <p className="text-sm text-gray-500 mt-1">{stat.label}</p>
                     </motion.div>
                   );
@@ -197,7 +221,7 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
                     <h3 className="text-xl font-bold mb-2">Quick Setup Guide</h3>
                     <p className="text-indigo-100">Follow these steps to get your business running</p>
                   </div>
-                  <div className="flex gap-3">
+                  <div className="flex flex-wrap gap-3">
                     <div className="bg-white/20 backdrop-blur rounded-xl px-4 py-2 text-sm font-medium">
                       1️⃣ Add Services
                     </div>
@@ -205,57 +229,11 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
                       2️⃣ Add Staff
                     </div>
                     <div className="bg-white/20 backdrop-blur rounded-xl px-4 py-2 text-sm font-medium">
-                      3️⃣ Share Booking Link
+                      3️⃣ Share Customer Links
                     </div>
                   </div>
                 </div>
               </motion.div>
-
-              {/* Business Info Cards */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <motion.div
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.5 }}
-                  className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6"
-                >
-                  <div className="flex items-center gap-3 mb-4">
-                    <BuildingStorefrontIcon className="w-6 h-6 text-indigo-600" />
-                    <h3 className="font-semibold text-gray-800">Business Information</h3>
-                  </div>
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-2 text-sm text-gray-600">
-                      <CheckCircleIcon className="w-4 h-4 text-green-500" />
-                      <span>Business verified</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm text-gray-600">
-                      <EnvelopeIcon className="w-4 h-4 text-gray-400" />
-                      <span>Email notifications: Active</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm text-gray-600">
-                      <PhoneIcon className="w-4 h-4 text-gray-400" />
-                      <span>SMS notifications: Coming soon</span>
-                    </div>
-                  </div>
-                </motion.div>
-
-                <motion.div
-                  initial={{ opacity: 0, x: 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.5 }}
-                  className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6"
-                >
-                  <div className="flex items-center gap-3 mb-4">
-                    <SparklesIcon className="w-6 h-6 text-indigo-600" />
-                    <h3 className="font-semibold text-gray-800">Pro Tips</h3>
-                  </div>
-                  <ul className="space-y-2 text-sm text-gray-600">
-                    <li className="flex items-start gap-2">• Add detailed service descriptions for better customer experience</li>
-                    <li className="flex items-start gap-2">• Share your booking link on social media and WhatsApp</li>
-                    <li className="flex items-start gap-2">• Update staff availability to avoid double bookings</li>
-                  </ul>
-                </motion.div>
-              </div>
             </motion.div>
           )}
 
@@ -313,32 +291,31 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
-              className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8"
+              className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 lg:p-8"
             >
               <div className="mb-6">
-                <h2 className="text-2xl font-bold text-gray-800">Booking Link</h2>
-                <p className="text-gray-500 mt-1">Share this unique link with your customers</p>
+                <h2 className="text-2xl font-bold text-gray-800">Customer Links</h2>
+                <p className="text-gray-500 mt-1">Share these with your customers</p>
               </div>
-              <div className="bg-gradient-to-r from-indigo-50 to-blue-50 rounded-xl p-6 mb-8">
-                <div className="flex flex-wrap gap-4 items-center">
-                  <code className="flex-1 p-3 bg-white rounded-lg text-indigo-600 font-mono text-sm">
-                    {`${window.location.origin}/book/${businessId}`}
-                  </code>
-                  <motion.button
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => {
-                      navigator.clipboard.writeText(`${window.location.origin}/book/${businessId}`);
-                      alert('✓ Booking link copied to clipboard');
-                    }}
-                    className="px-6 py-2 bg-gradient-to-r from-indigo-600 to-blue-600 text-white rounded-lg font-medium shadow-md"
-                  >
-                    Copy Link
-                  </motion.button>
+              {links.map((link) => (
+                <div key={link.path} className="bg-gradient-to-r from-indigo-50 to-blue-50 rounded-xl p-6 mb-6">
+                  <h3 className="font-semibold text-gray-800">{link.title}</h3>
+                  <p className="text-sm text-gray-500 mb-3">{link.text}</p>
+                  <div className="flex flex-wrap gap-4 items-center">
+                    <code className="flex-1 min-w-0 break-all p-3 bg-white rounded-lg text-indigo-600 font-mono text-sm">
+                      {link.url}
+                    </code>
+                    <button
+                      onClick={() => copyLink(link.url)}
+                      className="px-6 py-2 bg-gradient-to-r from-indigo-600 to-blue-600 text-white rounded-lg font-medium shadow-md"
+                    >
+                      {copied === link.url ? '✓ Copied' : 'Copy Link'}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              ))}
               <div>
-                <h3 className="font-semibold text-gray-800 mb-4">Preview</h3>
+                <h3 className="font-semibold text-gray-800 mb-4">Booking page preview</h3>
                 <div className="border rounded-xl overflow-hidden shadow-sm">
                   <CustomerBooking businessId={businessId} />
                 </div>

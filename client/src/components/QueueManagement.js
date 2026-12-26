@@ -33,6 +33,7 @@ function QueueManagement({ businessId }) {
     return () => {
       if (interval) clearInterval(interval);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId, autoRefresh]);
 
   const fetchQueue = async () => {
@@ -135,9 +136,9 @@ function QueueManagement({ businessId }) {
   }
 
   return (
-    <div className="p-6">
+    <div className="p-4 lg:p-6">
       {/* Header */}
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap gap-4 justify-between items-center mb-6">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">Queue Management</h2>
           <p className="text-gray-500 mt-1">Manage walk-in customers and digital tokens</p>
