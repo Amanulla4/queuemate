@@ -1,76 +1,40 @@
 import React, { useState } from 'react';
 import api from '../api';
+import AuthCard, { Field } from './AuthCard';
 
-function Register() {
-  const [formData, setFormData] = useState({
-    businessName: '',
-    email: '',
-    password: '',
-    phone: ''
-  });
-  const [message, setMessage] = useState('');
+function Register({ onLogin, onSwitch }) {
+  const [form, setForm] = useState({ businessName: '', email: '', password: '', phone: '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
+  const change = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
-  const handleSubmit = async (e) => {
+  const submit = async (e) => {
     e.preventDefault();
+    setBusy(true);
+    setError('');
     try {
-      await api.post('/api/register', formData);
-      setMessage('Account created. You can log in now.');
-      setFormData({ businessName: '', email: '', password: '', phone: '' });
-    } catch (error) {
-      setMessage(error.response?.data?.error || 'Registration failed');
+      await api.post('/api/register', form);
+    } catch (err) {
+      setError(err.response?.data?.error || 'The account was not created. Check your internet and try again.');
+      setBusy(false);
+      return;
+    }
+    try {
+      const { token, businessId, businessName } = (await api.post('/api/login', { email: form.email, password: form.password })).data;
+      onLogin({ token, businessId, businessName });
+    } catch {
+      onSwitch(); // The account exists, so let them log in by hand
     }
   };
 
   return (
-    <div style={{ maxWidth: '400px', margin: '50px auto', padding: '20px', border: '1px solid #ccc', borderRadius: '8px' }}>
-      <h2>Register Your Business</h2>
-      <form onSubmit={handleSubmit}>
-        <input
-          type="text"
-          name="businessName"
-          placeholder="Business Name"
-          value={formData.businessName}
-          onChange={handleChange}
-          required
-          style={{ width: '100%', padding: '8px', margin: '8px 0' }}
-        />
-        <input
-          type="email"
-          name="email"
-          placeholder="Email"
-          value={formData.email}
-          onChange={handleChange}
-          required
-          style={{ width: '100%', padding: '8px', margin: '8px 0' }}
-        />
-        <input
-          type="password"
-          name="password"
-          placeholder="Password (at least 8 characters)"
-          minLength={8}
-          value={formData.password}
-          onChange={handleChange}
-          required
-          style={{ width: '100%', padding: '8px', margin: '8px 0' }}
-        />
-        <input
-          type="tel"
-          name="phone"
-          placeholder="Phone (optional)"
-          value={formData.phone}
-          onChange={handleChange}
-          style={{ width: '100%', padding: '8px', margin: '8px 0' }}
-        />
-        <button type="submit" style={{ width: '100%', padding: '10px', background: '#007bff', color: 'white', border: 'none', borderRadius: '4px' }}>
-          Register
-        </button>
-      </form>
-      {message && <p style={{ marginTop: '16px', color: '#28a745' }}>{message}</p>}
-    </div>
+    <AuthCard title="Create your account" text="Take bookings and run your walk-in queue." button="Create account" busy={busy} error={error} onSubmit={submit} onSwitch={onSwitch} switchText="Already have an account?" switchLabel="Log in">
+      <Field label="Business name" type="text" name="businessName" autoComplete="organization" required maxLength={80} value={form.businessName} onChange={change} />
+      <Field label="Email" type="email" name="email" autoComplete="email" required value={form.email} onChange={change} />
+      <Field label="Password" note="at least 8 characters" type="password" name="password" autoComplete="new-password" minLength={8} required value={form.password} onChange={change} />
+      <Field label="Phone" note="optional" type="tel" name="phone" autoComplete="tel" value={form.phone} onChange={change} />
+    </AuthCard>
   );
 }
 

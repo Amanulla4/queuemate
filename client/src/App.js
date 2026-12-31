@@ -18,6 +18,10 @@ function App() {
     return () => window.removeEventListener('session-expired', onExpired);
   }, []);
 
+  useEffect(() => {
+    if (!session) document.title = 'QueueMate: bookings and walk-in tokens';
+  }, [session]);
+
   const handleLogin = (newSession) => {
     saveSession(newSession);
     setSession(newSession);
@@ -45,34 +49,10 @@ function App() {
               businessName={session.businessName}
               onLogout={handleLogout} 
             />
+          ) : showRegister ? (
+            <Register onLogin={handleLogin} onSwitch={() => setShowRegister(false)} />
           ) : (
-            <div>
-              {showRegister ? (
-                <>
-                  <Register />
-                  <div className="text-center mt-4">
-                    <button 
-                      onClick={() => setShowRegister(false)} 
-                      className="text-indigo-600 hover:text-indigo-700 font-medium"
-                    >
-                      ← Back to Login
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <Login onLogin={handleLogin} />
-                  <div className="text-center mt-4">
-                    <button 
-                      onClick={() => setShowRegister(true)} 
-                      className="text-indigo-600 hover:text-indigo-700 font-medium"
-                    >
-                      Don't have an account? Register
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
+            <Login onLogin={handleLogin} onSwitch={() => setShowRegister(true)} />
           )
         } />
       </Routes>

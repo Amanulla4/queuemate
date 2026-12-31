@@ -9,12 +9,12 @@ import {
   LinkIcon, 
   ArrowRightOnRectangleIcon,
   ClockIcon,
-  SparklesIcon,
   UserGroupIcon
 } from '@heroicons/react/24/outline';
 import ServiceManagement from './ServiceManagement';
 import StaffManagement from './StaffManagement';
-import CustomerBooking from './CustomerBooking';
+import CustomerLinks from './CustomerLinks';
+import Logo from './Logo';
 import AppointmentCalendar from './AppointmentCalendar';
 import QueueManagement from './QueueManagement';
 
@@ -23,7 +23,6 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
   const [greeting, setGreeting] = useState('');
   const [overview, setOverview] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [copied, setCopied] = useState('');
 
   useEffect(() => {
     const hour = new Date().getHours();
@@ -33,26 +32,15 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
   }, []);
 
   useEffect(() => {
+    document.title = `${businessName} | QueueMate`;
+  }, [businessName]);
+
+  useEffect(() => {
     if (activeTab !== 'overview') return;
     api.get(`/api/overview/${businessId}`)
       .then((response) => setOverview(response.data))
       .catch((error) => console.error('Error fetching overview:', error));
   }, [activeTab, businessId]);
-
-  const links = [
-    { title: 'Booking page', text: 'Customers pick a service, date and time', path: `/book/${businessId}` },
-    { title: 'Queue status page', text: 'Walk-in customers check their token', path: `/queue/${businessId}` },
-  ].map((link) => ({ ...link, url: window.location.origin + link.path }));
-
-  const copyLink = async (url) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(url);
-      setTimeout(() => setCopied(''), 2000);
-    } catch {
-      window.prompt('Copy this link:', url);
-    }
-  };
 
   const navigation = [
     { name: 'Overview', id: 'overview', icon: HomeIcon, description: 'Business insights & metrics' },
@@ -60,7 +48,7 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
     { name: 'Staff', id: 'staff', icon: UsersIcon, description: 'Team management' },
     { name: 'Appointments', id: 'appointments', icon: ClockIcon, description: 'View & manage bookings' },
     { name: 'Queue', id: 'queue', icon: UserGroupIcon, description: 'Walk-in queue management' },
-    { name: 'Customer Links', id: 'booking', icon: LinkIcon, description: 'Share with customers' },
+    { name: 'Customer Links', id: 'booking', icon: LinkIcon, description: 'Links and QR codes' },
   ];
 
   const stats = [
@@ -94,14 +82,12 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
               whileHover={{ scale: 1.02 }}
               className="flex items-center gap-3"
             >
-              <div className="w-10 h-10 bg-gradient-to-br from-indigo-600 to-blue-600 rounded-xl flex items-center justify-center shadow-lg">
-                <SparklesIcon className="w-5 h-5 text-white" />
-              </div>
+              <Logo className="w-10 h-10" />
               <div>
                 <h1 className="text-xl font-bold bg-gradient-to-r from-indigo-600 to-blue-600 bg-clip-text text-transparent">
                   QueueMate
                 </h1>
-                <p className="text-xs text-gray-500">Enterprise Queue System</p>
+                <p className="text-xs text-gray-500">Bookings and walk-in tokens</p>
               </div>
             </motion.div>
           </div>
@@ -291,35 +277,9 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
-              className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 lg:p-8"
+              className="bg-white rounded-2xl shadow-sm border border-gray-100"
             >
-              <div className="mb-6">
-                <h2 className="text-2xl font-bold text-gray-800">Customer Links</h2>
-                <p className="text-gray-500 mt-1">Share these with your customers</p>
-              </div>
-              {links.map((link) => (
-                <div key={link.path} className="bg-gradient-to-r from-indigo-50 to-blue-50 rounded-xl p-6 mb-6">
-                  <h3 className="font-semibold text-gray-800">{link.title}</h3>
-                  <p className="text-sm text-gray-500 mb-3">{link.text}</p>
-                  <div className="flex flex-wrap gap-4 items-center">
-                    <code className="flex-1 min-w-0 break-all p-3 bg-white rounded-lg text-indigo-600 font-mono text-sm">
-                      {link.url}
-                    </code>
-                    <button
-                      onClick={() => copyLink(link.url)}
-                      className="px-6 py-2 bg-gradient-to-r from-indigo-600 to-blue-600 text-white rounded-lg font-medium shadow-md"
-                    >
-                      {copied === link.url ? '✓ Copied' : 'Copy Link'}
-                    </button>
-                  </div>
-                </div>
-              ))}
-              <div>
-                <h3 className="font-semibold text-gray-800 mb-4">Booking page preview</h3>
-                <div className="border rounded-xl overflow-hidden shadow-sm">
-                  <CustomerBooking businessId={businessId} />
-                </div>
-              </div>
+              <CustomerLinks businessId={businessId} businessName={businessName} />
             </motion.div>
           )}
         </AnimatePresence>

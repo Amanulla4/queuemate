@@ -3,6 +3,7 @@
 Appointment booking and walk-in tokens for salons, clinics and other small businesses.
 
 - Owners manage services, staff, appointments and the walk-in queue.
+- Owners print a QR code of either customer page for the counter (**Customer Links**).
 - Customers book at `/book/<business id>` and check their token at `/queue/<business id>`.
 
 React frontend in `client/`, Express and SQLite API in `server/`. Needs Node 22 or newer.

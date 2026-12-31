@@ -19,6 +19,17 @@ function LiveQueueStatus({ businessId }) {
   const [error, setError] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [searched, setSearched] = useState(false);
+  const [businessName, setBusinessName] = useState('');
+
+  useEffect(() => {
+    document.title = 'Check your turn | QueueMate';
+    api.get(`/api/public/business/${businessId}`)
+      .then((response) => {
+        setBusinessName(response.data.business.business_name);
+        document.title = `Your turn at ${response.data.business.business_name}`;
+      })
+      .catch((err) => console.error('Error fetching business:', err));
+  }, [businessId]);
 
   useEffect(() => {
     fetchOverview();
@@ -131,9 +142,9 @@ function LiveQueueStatus({ businessId }) {
           className="text-center mb-8"
         >
           <h1 className="text-4xl font-bold bg-gradient-to-r from-indigo-600 to-blue-600 bg-clip-text text-transparent">
-            Queue Status
+            {businessName || 'Queue Status'}
           </h1>
-          <p className="text-gray-500 mt-2">Check your position in the queue</p>
+          <p className="text-gray-600 mt-2">Check your turn in the queue</p>
         </motion.div>
 
         {/* Search Form */}
@@ -143,7 +154,7 @@ function LiveQueueStatus({ businessId }) {
           className="bg-white rounded-2xl shadow-lg p-6 mb-8"
         >
           <form onSubmit={handleSubmit} className="flex gap-4 flex-wrap">
-            <div className="flex-1">
+            <div className="w-full sm:w-auto sm:flex-1">
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Enter Your Token Number
               </label>
@@ -159,11 +170,11 @@ function LiveQueueStatus({ businessId }) {
                 />
               </div>
             </div>
-            <div className="flex items-end">
+            <div className="flex w-full items-end sm:w-auto">
               <button
                 type="submit"
                 disabled={loading}
-                className="px-6 py-3 bg-gradient-to-r from-indigo-600 to-blue-600 text-white rounded-xl font-medium hover:shadow-lg transition-all disabled:opacity-50 flex items-center gap-2"
+                className="px-6 py-3 bg-gradient-to-r from-indigo-600 to-blue-600 text-white rounded-xl font-medium hover:shadow-lg transition-all disabled:opacity-50 flex w-full items-center justify-center gap-2"
               >
                 {loading ? (
                   <ArrowPathIcon className="w-5 h-5 animate-spin" />
