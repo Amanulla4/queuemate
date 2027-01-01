@@ -1,12 +1,14 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const crypto = require('crypto');
 const fs = require('fs');
 require('dotenv').config();
 const { runQuery, getQuery, allQuery, createTables } = require('./db');
 const auth = require('./auth');
 const slots = require('./slots');
 const { now } = require('./time');
+const { cleanPhone } = require('./phone');
 
 const { requireAuth } = auth;
 
@@ -225,7 +227,7 @@ app.get('/api/public/business/:businessId', async (req, res) => {
   const { businessId } = req.params;
 
   const business = await getQuery(
-    'SELECT id, business_name FROM businesses WHERE id = ?',
+    'SELECT id, business_name, self_tokens FROM businesses WHERE id = ?',
     [businessId]
   );
 
@@ -412,7 +414,9 @@ app.get('/api/appointments/details/:appointmentId', requireAuth, async (req, res
 // ============ QUEUE/TOKEN SYSTEM ============
 // Token numbers restart every day, so every lookup is limited to today's tokens.
 
-const MINUTES_PER_CUSTOMER = 10;
+const DEFAULT_MINUTES = 10; // until enough customers have been served
+const MAX_WAITING = 200;
+const MAX_TOKENS_PER_ADDRESS = 20; // every 15 minutes; a clinic's Wi-Fi shares one address
 
 const getServing = (businessId, columns = '*') => getQuery(
   `SELECT ${columns} FROM queue_tokens
@@ -421,19 +425,62 @@ const getServing = (businessId, columns = '*') => getQuery(
   [businessId, now().date]
 );
 
+// How long one customer usually takes here: the middle value of the last 20, so that one
+// forgotten "Complete" does not spoil it.
+const minutesPerCustomer = async (businessId) => {
+  const rows = await allQuery(
+    `SELECT (julianday(completed_at) - julianday(called_at)) * 1440 AS minutes FROM queue_tokens
+     WHERE business_id = ? AND status = 'completed' AND called_at IS NOT NULL
+       AND (julianday(completed_at) - julianday(called_at)) * 1440 BETWEEN 0.5 AND 120
+     ORDER BY id DESC LIMIT 20`,
+    [businessId]
+  );
+  if (rows.length < 3) return DEFAULT_MINUTES;
+  return rows.map((row) => row.minutes).sort((a, b) => a - b)[Math.floor(rows.length / 2)];
+};
+
+// Minutes until someone with this many people ahead is called
+const estimateWait = async (businessId, ahead) => {
+  const each = await minutesPerCustomer(businessId);
+  const serving = await getServing(
+    businessId, "token_number, (julianday('now') - julianday(called_at)) * 1440 AS minutes"
+  );
+  // Whoever is at the counter still has to finish too
+  const rest = serving ? Math.max(each - serving.minutes, 1) : 0;
+  return Math.ceil(ahead * each + rest);
+};
+
+// Adds a token. The number is picked inside the insert itself, so two people can never get the same one.
+const addToken = async (businessId, name, phone, keyHash = null) => {
+  const today = now().date;
+  // Phone numbers are only needed on the day itself
+  await runQuery(
+    'UPDATE queue_tokens SET customer_phone = NULL WHERE business_id = ? AND token_date < ? AND customer_phone IS NOT NULL',
+    [businessId, today]
+  );
+  return getQuery(
+    `INSERT INTO queue_tokens (business_id, customer_name, customer_phone, key_hash, token_date, status, token_number)
+     SELECT :business, :name, :phone, :key, :today, 'waiting', COALESCE(MAX(token_number), 0) + 1
+     FROM queue_tokens WHERE business_id = :business AND token_date = :today
+     RETURNING id, token_number`,
+    { business: businessId, name, phone, key: keyHash, today }
+  );
+};
+
 // Get current queue for a business
 app.get('/api/queue/:businessId', requireAuth, async (req, res) => {
   const { businessId } = req;
   const today = now().date;
 
+  const columns = 'id, token_number, customer_name, customer_phone, status, called_at, completed_at, created_at';
   const waiting = await allQuery(
-    `SELECT * FROM queue_tokens
+    `SELECT ${columns} FROM queue_tokens
      WHERE business_id = ? AND token_date = ? AND status = 'waiting'
      ORDER BY token_number ASC`,
     [businessId, today]
   );
   const completed = await allQuery(
-    `SELECT * FROM queue_tokens
+    `SELECT ${columns} FROM queue_tokens
      WHERE business_id = ? AND token_date = ? AND status IN ('completed', 'skipped', 'cancelled')
      ORDER BY completed_at DESC, id DESC LIMIT 5`,
     [businessId, today]
@@ -444,32 +491,38 @@ app.get('/api/queue/:businessId', requireAuth, async (req, res) => {
     [businessId, today]
   );
 
+  const business = await getQuery('SELECT self_tokens FROM businesses WHERE id = ?', [businessId]);
+
   res.json({
     waiting,
-    serving: (await getServing(businessId)) || null,
+    serving: (await getServing(businessId, columns)) || null,
     completed,
     waitingCount: waiting.length,
-    servedToday: served.count
+    servedToday: served.count,
+    minutesPerCustomer: Math.round(await minutesPerCustomer(businessId)),
+    selfTokens: !!business.self_tokens
   });
 });
 
-// Add a new walk-in customer. The number is picked inside the insert itself,
-// so two reception screens can never get the same one.
+// Add a new walk-in customer
 app.post('/api/queue', requireAuth, async (req, res) => {
-  const { customerName } = req.body || {};
+  const { customerName, customerPhone } = req.body || {};
   if (typeof customerName !== 'string' || !customerName.trim()) {
     return res.status(400).json({ error: 'Customer name is required' });
   }
+  const phone = customerPhone ? cleanPhone(customerPhone) : null;
+  if (customerPhone && !phone) return res.status(400).json({ error: 'This phone number is not correct' });
 
-  const today = now().date;
-  const token = await getQuery(
-    `INSERT INTO queue_tokens (business_id, customer_name, token_date, status, token_number)
-     SELECT ?, ?, ?, 'waiting', COALESCE(MAX(token_number), 0) + 1
-     FROM queue_tokens WHERE business_id = ? AND token_date = ?
-     RETURNING id, token_number`,
-    [req.businessId, customerName.trim(), today, req.businessId, today]
-  );
+  const token = await addToken(req.businessId, customerName.trim(), phone);
   res.status(201).json({ message: 'Customer added to queue', tokenId: token.id, tokenNumber: token.token_number });
+});
+
+// Let customers take their own token, or stop it
+app.put('/api/queue/settings', requireAuth, async (req, res) => {
+  const { selfTokens } = req.body || {};
+  if (typeof selfTokens !== 'boolean') return res.status(400).json({ error: 'Invalid request' });
+  await runQuery('UPDATE businesses SET self_tokens = ? WHERE id = ?', [selfTokens ? 1 : 0, req.businessId]);
+  res.json({ selfTokens });
 });
 
 // Call next customer. Whoever is being served is completed in the same step.
@@ -493,7 +546,7 @@ app.put('/api/queue/call-next/:businessId', requireAuth, async (req, res) => {
   );
   if (!result.changes) return res.status(404).json({ error: 'No customers in queue' });
 
-  res.json({ message: 'Next customer called', customer: await getServing(businessId) });
+  res.json({ message: 'Next customer called', customer: await getServing(businessId, 'id, token_number, customer_name') });
 });
 
 // Move one token to a finished status, if it is still in one of the given statuses
@@ -517,6 +570,53 @@ app.delete('/api/queue/:tokenId', requireAuth,
 // ============ CUSTOMER QUEUE VIEW ============
 // Public pages show token numbers only. Customer names stay private.
 
+// A customer takes a token. The key lets only this customer leave the queue again.
+app.post('/api/public/queue/:businessId', async (req, res) => {
+  const { name, phone } = req.body || {};
+  const business = await getQuery('SELECT id, self_tokens FROM businesses WHERE id = ?', [req.params.businessId]);
+  if (!business) return res.status(404).json({ error: 'Business not found' });
+  if (!business.self_tokens) return res.status(403).json({ error: 'Please take your token at the counter.' });
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) {
+    return res.status(400).json({ error: 'Please enter your name.' });
+  }
+  const clean = cleanPhone(phone);
+  if (!clean) return res.status(400).json({ error: 'Please enter a correct phone number.' });
+
+  const limit = `token|${business.id}|${req.ip}`;
+  if (await auth.loginBlocked(limit, MAX_TOKENS_PER_ADDRESS)) {
+    return res.status(429).json({ error: 'Too many tokens were taken from here. Please ask at the counter.' });
+  }
+  const open = await getQuery(
+    `SELECT COUNT(*) AS waiting, COALESCE(SUM(customer_phone = ?), 0) AS mine FROM queue_tokens
+     WHERE business_id = ? AND token_date = ? AND status IN ('waiting', 'serving')`,
+    [clean, business.id, now().date]
+  );
+  if (open.mine) {
+    return res.status(409).json({ error: 'This phone number already has a token for today. Please ask at the counter.' });
+  }
+  if (open.waiting >= MAX_WAITING) {
+    return res.status(409).json({ error: 'The queue is full right now. Please ask at the counter.' });
+  }
+
+  await auth.recordFailure(limit);
+  const key = crypto.randomBytes(16).toString('hex');
+  const token = await addToken(business.id, name.trim(), clean, auth.hashToken(key));
+  res.status(201).json({ tokenNumber: token.token_number, key });
+});
+
+// The customer leaves the queue
+app.post('/api/public/queue/:businessId/leave', async (req, res) => {
+  const { key } = req.body || {};
+  if (typeof key !== 'string' || !key) return res.status(400).json({ error: 'Invalid request' });
+  const result = await runQuery(
+    `UPDATE queue_tokens SET status = 'cancelled', completed_at = CURRENT_TIMESTAMP
+     WHERE business_id = ? AND token_date = ? AND key_hash = ? AND status = 'waiting'`,
+    [req.params.businessId, now().date, auth.hashToken(key)]
+  );
+  if (!result.changes) return res.status(404).json({ error: 'This token is no longer waiting.' });
+  res.json({ message: 'You left the queue' });
+});
+
 app.get('/api/public/queue-position/:businessId/:tokenNumber', async (req, res) => {
   const { businessId, tokenNumber } = req.params;
   const today = now().date;
@@ -539,8 +639,7 @@ app.get('/api/public/queue-position/:businessId/:tokenNumber', async (req, res) 
     token,
     positionAhead: position.ahead,
     currentServing: serving || null,
-    // Whoever is at the counter still has to finish too
-    estimatedWaitMinutes: (position.ahead + (serving ? 1 : 0)) * MINUTES_PER_CUSTOMER,
+    estimatedWaitMinutes: await estimateWait(businessId, position.ahead),
     status: token.status
   });
 });
@@ -563,6 +662,7 @@ app.get('/api/public/queue-overview/:businessId', async (req, res) => {
 
   res.json({
     waitingCount: waiting.count,
+    estimatedWaitMinutes: await estimateWait(businessId, waiting.count),
     currentlyServing: (await getServing(businessId, 'token_number')) || null,
     recentActivity
   });

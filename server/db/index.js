@@ -21,7 +21,13 @@ const getQuery = async (sql, args = []) => (await allQuery(sql, args))[0];
 const addColumn = async (table, column, type) => {
   const columns = await allQuery(`PRAGMA table_info(${table})`);
   if (columns.some((c) => c.name === column)) return false;
-  await runQuery(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  try {
+    await runQuery(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  } catch (err) {
+    // Another server instance was starting at the same moment and added it
+    if (/duplicate column/i.test(err.message)) return false;
+    throw err;
+  }
   return true;
 };
 
@@ -103,6 +109,9 @@ const createTables = async () => {
     await runQuery(`UPDATE appointments SET duration_minutes =
       COALESCE((SELECT duration_minutes FROM services WHERE id = service_id), 60)`);
   }
+  await addColumn('queue_tokens', 'customer_phone', 'TEXT');
+  await addColumn('queue_tokens', 'key_hash', 'TEXT');
+  await addColumn('businesses', 'self_tokens', 'INTEGER NOT NULL DEFAULT 0');
   await runQuery('CREATE INDEX IF NOT EXISTS idx_queue_day ON queue_tokens (business_id, token_date)');
 };
 

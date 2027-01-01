@@ -28,7 +28,7 @@ function CustomerLinks({ businessId, businessName }) {
 
   const links = [
     { title: 'Booking page', text: 'Customers pick a service, date and time.', poster: 'Book your appointment', path: `/book/${businessId}` },
-    { title: 'Queue page', text: 'Walk-in customers check their token.', poster: 'Check your turn', path: `/queue/${businessId}` },
+    { title: 'Queue page', text: 'Walk-in customers take a token and see their turn.', poster: 'Take a token and see your turn', path: `/queue/${businessId}` },
   ].map((link) => ({ ...link, url: window.location.origin + link.path }));
 
   const copy = async (url) => {

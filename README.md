@@ -4,6 +4,8 @@ Appointment booking and walk-in tokens for salons, clinics and other small busin
 
 - Owners manage services, staff, appointments and the walk-in queue.
 - Owners print a QR code of either customer page for the counter (**Customer Links**).
+- Owners can let customers take their own token by scanning the queue QR code (off at first),
+  and message a customer on WhatsApp with one tap.
 - Customers book at `/book/<business id>` and check their token at `/queue/<business id>`.
 
 React frontend in `client/`, Express and SQLite API in `server/`. Needs Node 22 or newer.
@@ -44,4 +46,7 @@ Without Turso, data is stored in a local SQLite file. Put it on a persistent dis
 - "Call Next" completes the customer being served.
 - Slots start every 30 minutes from 09:00 to 18:00 and depend on the service's duration. Each
   staff member takes one booking at a time. The hours are set in `server/slots.js`.
-- Public pages show token numbers, never customer names.
+- The waiting time uses the middle value of the last 20 customers served, or 10 minutes each until 3
+  have been served.
+- Public pages show token numbers, never customer names or phone numbers. Phone numbers in the queue
+  are deleted when the first token of a later day is added.

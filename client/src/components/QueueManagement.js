@@ -4,21 +4,39 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   UserPlusIcon, 
   UserGroupIcon, 
-  XCircleIcon,
   ArrowPathIcon,
   SpeakerWaveIcon,
   ClockIcon,
-  UserIcon
+  ChatBubbleLeftEllipsisIcon
 } from '@heroicons/react/24/outline';
+import { whatsappLink } from '../whatsapp';
+
+function WhatsAppButton({ customer, context, className }) {
+  if (!customer.customer_phone) return null;
+  return (
+    <a
+      href={whatsappLink(customer, context)}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={`WhatsApp ${customer.customer_name}`}
+      className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 font-semibold ${className}`}
+    >
+      <ChatBubbleLeftEllipsisIcon className="h-5 w-5" /> WhatsApp
+    </a>
+  );
+}
 
 // The database stores times in UTC without saying so
 const utcDate = (value) => new Date(value.replace(' ', 'T') + 'Z');
 
-function QueueManagement({ businessId }) {
+function QueueManagement({ businessId, businessName }) {
   const [queue, setQueue] = useState({ waiting: [], serving: null, completed: [], waitingCount: 0, servedToday: 0 });
   const [loading, setLoading] = useState(true);
   const [showAddForm, setShowAddForm] = useState(false);
   const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
 
@@ -50,18 +68,33 @@ function QueueManagement({ businessId }) {
   const addToQueue = async (e) => {
     e.preventDefault();
     if (!customerName.trim()) return;
-    
+    setFormError('');
+
     try {
-      const response = await api.post('/api/queue', { customerName });
+      const response = await api.post('/api/queue', { customerName, customerPhone });
 
       setMessage(`✓ Token #${response.data.tokenNumber} added for ${customerName}`);
       setCustomerName('');
+      setCustomerPhone('');
       setShowAddForm(false);
       fetchQueue();
         
       setTimeout(() => setMessage(''), 3000);
     } catch (error) {
-      setMessage('Error adding customer to queue');
+      setFormError(error.response?.data?.error || 'No connection. Please try again.');
+    }
+  };
+
+  const toggleSelfTokens = async () => {
+    setSaving(true);
+    try {
+      const { data } = await api.put('/api/queue/settings', { selfTokens: !queue.selfTokens });
+      setQueue((old) => ({ ...old, selfTokens: data.selfTokens }));
+    } catch (error) {
+      setMessage('This could not be saved. Please try again.');
+      setTimeout(() => setMessage(''), 3000);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -163,6 +196,31 @@ function QueueManagement({ businessId }) {
         </div>
       </div>
 
+      {/* Customers take their own token */}
+      <div className="mb-6 flex items-center justify-between gap-4 rounded-2xl border border-gray-200 p-4">
+        <div>
+          <p id="self-tokens" className="font-semibold text-gray-800">Customers take their own token</p>
+          <p className="text-sm text-gray-600">
+            {queue.selfTokens
+              ? 'On. Anyone who scans your queue QR code can join the queue.'
+              : 'Off. Only you can add customers.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={!!queue.selfTokens}
+          aria-labelledby="self-tokens"
+          disabled={saving}
+          onClick={toggleSelfTokens}
+          className="flex min-h-[44px] flex-shrink-0 items-center disabled:opacity-60"
+        >
+          <span className={`flex h-8 w-14 items-center rounded-full p-1 transition-colors ${queue.selfTokens ? 'bg-indigo-600' : 'bg-gray-400'}`}>
+            <span className={`h-6 w-6 rounded-full bg-white transition-transform ${queue.selfTokens ? 'translate-x-6' : ''}`} />
+          </span>
+        </button>
+      </div>
+
       {/* Message */}
       <AnimatePresence>
         {message && (
@@ -197,10 +255,11 @@ function QueueManagement({ businessId }) {
               <h3 className="text-xl font-bold mb-4">Add Walk-in Customer</h3>
               <form onSubmit={addToQueue}>
                 <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                  <label htmlFor="walkin-name" className="block text-sm font-medium text-gray-700 mb-2">
                     Customer Name
                   </label>
                   <input
+                    id="walkin-name"
                     type="text"
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
@@ -210,6 +269,20 @@ function QueueManagement({ businessId }) {
                     autoFocus
                   />
                 </div>
+                <div className="mb-4">
+                  <label htmlFor="walkin-phone" className="block text-sm font-medium text-gray-700 mb-2">
+                    WhatsApp number (optional)
+                  </label>
+                  <input
+                    id="walkin-phone"
+                    type="tel"
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    placeholder="98765 43210"
+                  />
+                </div>
+                {formError && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-red-800">{formError}</p>}
                 <p className="text-xs text-gray-500 mb-4">The token number is assigned when you add the customer.</p>
                 <div className="flex gap-3">
                   <button
@@ -237,7 +310,7 @@ function QueueManagement({ businessId }) {
         <motion.div
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          className="mb-8 bg-gradient-to-r from-green-500 to-emerald-500 rounded-2xl p-6 text-white"
+          className="mb-8 bg-gradient-to-r from-green-700 to-emerald-700 rounded-2xl p-6 text-white"
         >
           <div className="flex justify-between items-center flex-wrap gap-4">
             <div>
@@ -250,12 +323,19 @@ function QueueManagement({ businessId }) {
                 </div>
               </div>
             </div>
-            <button
-              onClick={() => completeCustomer(queue.serving.id, queue.serving.token_number)}
-              className="px-6 py-2 bg-white text-green-600 rounded-lg font-medium hover:shadow-lg transition-all"
-            >
-              Complete Service
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <WhatsAppButton
+                customer={queue.serving}
+                context={{ businessName, businessId, serving: true }}
+                className="bg-green-900 text-white"
+              />
+              <button
+                onClick={() => completeCustomer(queue.serving.id, queue.serving.token_number)}
+                className="min-h-[44px] rounded-lg bg-white px-4 font-semibold text-green-800"
+              >
+                Complete Service
+              </button>
+            </div>
           </div>
         </motion.div>
       )}
@@ -263,18 +343,18 @@ function QueueManagement({ businessId }) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Waiting Queue */}
         <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-100">
-          <div className="p-4 border-b border-gray-100 flex justify-between items-center">
+          <div className="p-4 border-b border-gray-100 flex flex-wrap justify-between items-center gap-3">
             <div className="flex items-center gap-2">
               <UserGroupIcon className="w-5 h-5 text-indigo-600" />
               <h3 className="font-semibold text-gray-800">Waiting Queue</h3>
-              <span className="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full text-xs">
+              <span className="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full text-xs whitespace-nowrap">
                 {queue.waitingCount} waiting
               </span>
             </div>
             <button
               onClick={callNext}
               disabled={queue.waitingCount === 0}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+              className="min-h-[44px] whitespace-nowrap px-4 bg-indigo-600 text-white rounded-lg text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Call Next
             </button>
@@ -292,7 +372,7 @@ function QueueManagement({ businessId }) {
                   initial={{ opacity: 0, x: -20 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: index * 0.05 }}
-                  className="p-4 flex justify-between items-center hover:bg-gray-50"
+                  className="p-4 flex flex-wrap justify-between items-center gap-3 hover:bg-gray-50"
                 >
                   <div className="flex items-center gap-4">
                     <div className="w-12 h-12 bg-gradient-to-br from-indigo-100 to-blue-100 rounded-xl flex items-center justify-center">
@@ -305,20 +385,25 @@ function QueueManagement({ businessId }) {
                       </p>
                     </div>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    <WhatsAppButton
+                      customer={customer}
+                      context={{ businessName, businessId, ahead: index }}
+                      className="bg-green-700 text-white"
+                    />
                     <button
                       onClick={() => skipCustomer(customer.id, customer.token_number)}
-                      className="p-2 text-orange-600 hover:bg-orange-50 rounded-lg transition-all"
-                      title="Skip"
+                      aria-label={`Skip token ${customer.token_number}`}
+                      className="min-h-[44px] rounded-lg px-3 font-semibold text-orange-800 hover:bg-orange-50"
                     >
-                      <XCircleIcon className="w-5 h-5" />
+                      Skip
                     </button>
                     <button
                       onClick={() => removeCustomer(customer.id, customer.token_number)}
-                      className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-all"
-                      title="Remove"
+                      aria-label={`Remove token ${customer.token_number}`}
+                      className="min-h-[44px] rounded-lg px-3 font-semibold text-red-700 hover:bg-red-50"
                     >
-                      <UserIcon className="w-5 h-5" />
+                      Remove
                     </button>
                   </div>
                 </motion.div>
@@ -364,7 +449,7 @@ function QueueManagement({ businessId }) {
       </div>
 
       {/* Stats Summary */}
-      <div className="mt-6 grid grid-cols-2 gap-4">
+      <div className="mt-6 grid grid-cols-3 gap-3">
         <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 text-center">
           <p className="text-2xl font-bold text-indigo-600">{queue.waitingCount}</p>
           <p className="text-sm text-gray-500">Waiting</p>
@@ -372,6 +457,10 @@ function QueueManagement({ businessId }) {
         <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 text-center">
           <p className="text-2xl font-bold text-green-600">{queue.servedToday}</p>
           <p className="text-sm text-gray-500">Served Today</p>
+        </div>
+        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 text-center">
+          <p className="text-2xl font-bold text-gray-800">{queue.minutesPerCustomer} min</p>
+          <p className="text-sm text-gray-500">Per Customer</p>
         </div>
       </div>
     </div>

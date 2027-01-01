@@ -60,12 +60,12 @@ const requireAuth = async (req, res, next) => {
   next();
 };
 
-// Slows down password guessing. Stored in the database so it works across server instances.
-const loginBlocked = async (key) => {
+// Slows down password guessing and token flooding. Stored in the database so it works across server instances.
+const loginBlocked = async (key, max = MAX_FAILURES) => {
   const row = await getQuery(
     "SELECT count FROM login_failures WHERE key = ? AND expires_at > datetime('now')", [key]
   );
-  return !!row && row.count >= MAX_FAILURES;
+  return !!row && row.count >= max;
 };
 const recordFailure = async (key) => {
   await runQuery("DELETE FROM login_failures WHERE expires_at <= datetime('now')");
@@ -78,6 +78,6 @@ const recordFailure = async (key) => {
 const clearFailures = (key) => runQuery('DELETE FROM login_failures WHERE key = ?', [key]);
 
 module.exports = {
-  hashPassword, verifyPassword, hashOldPasswords, createSession, endSession,
+  hashPassword, verifyPassword, hashOldPasswords, hashToken, createSession, endSession,
   requireAuth, loginBlocked, recordFailure, clearFailures,
 };

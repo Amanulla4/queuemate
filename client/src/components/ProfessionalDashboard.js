@@ -267,7 +267,7 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
               exit={{ opacity: 0, y: -20 }}
               className="bg-white rounded-2xl shadow-sm border border-gray-100"
             >
-              <QueueManagement businessId={businessId} />
+              <QueueManagement businessId={businessId} businessName={businessName} />
             </motion.div>
           )}
 
