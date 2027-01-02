@@ -1,7 +1,9 @@
 const { runQuery, getQuery, allQuery, batch } = require('./db');
 const { now } = require('./time');
+const autopay = require('./autopay');
 
-// The first month is free, then a business pays by UPI and the founder confirms that the money arrived.
+// The first month is free. Then a business pays by autopay (Razorpay), or by UPI while autopay is not set up,
+// and then the founder confirms that the money arrived.
 // paid_until is the last day that is covered.
 
 const PRICE = 1499;
@@ -32,23 +34,28 @@ const setUpi = (id, name) => runQuery(
   [JSON.stringify({ id, name })]
 );
 
+// Test keys move no real money, so only the founder can try them. With live keys everybody else pays.
+const canAutopay = (businessId) => (isAdmin(businessId) ? autopay.mode === 'test' : autopay.mode === 'live');
+const canPay = async () => autopay.mode === 'live' || !!await getUpi();
+
 // trial, active, due (unpaid, still working) or paused
-const stateOf = ({ id, paid_until: paidUntil, paid, pending_since: pendingSince }, canPay) => {
+const stateOf = ({ id, paid_until: paidUntil, paid, pending_since: pendingSince }, payable) => {
   if (isAdmin(id)) return 'active';
   const late = daysBetween(paidUntil, now().date);
   if (late <= 0) return paid ? 'active' : 'trial';
   // Nobody is paused while there is no way to pay, or while a fresh payment is being checked
   const beingChecked = pendingSince && daysBetween(pendingSince.slice(0, 10), now().date) <= CHECK_DAYS;
-  return late <= GRACE_DAYS || !canPay || beingChecked ? 'due' : 'paused';
+  return late <= GRACE_DAYS || !payable || beingChecked ? 'due' : 'paused';
 };
 const PLAN = `SELECT b.id, b.business_name, b.email, b.phone, b.paid_until,
     EXISTS (SELECT 1 FROM payments p WHERE p.business_id = b.id AND p.status = 'confirmed') AS paid,
-    (SELECT created_at FROM payments p WHERE p.business_id = b.id AND p.status = 'pending') AS pending_since
+    (SELECT created_at FROM payments p WHERE p.business_id = b.id AND p.status = 'pending') AS pending_since,
+    EXISTS (SELECT 1 FROM autopay a WHERE a.business_id = b.id AND a.mode = 'live' AND a.status IN ('authenticated', 'active', 'pending')) AS autopay
   FROM businesses b`;
 
 const isPaused = async (businessId) => {
   const row = await getQuery(`${PLAN} WHERE b.id = ?`, [businessId]);
-  return !!row && stateOf(row, !!await getUpi()) === 'paused';
+  return !!row && stateOf(row, await canPay()) === 'paused';
 };
 
 // For routes that add something new. Looking, finishing today's queue and the Google Sheet always work.
@@ -65,16 +72,24 @@ const status = async (businessId) => {
   return {
     price: PRICE,
     admin: isAdmin(businessId),
-    state: stateOf(row, !!upi),
+    state: stateOf(row, await canPay()),
+    canPay: await canPay(),
     paidUntil: row.paid_until,
     daysLeft: daysBetween(now().date, row.paid_until),
     pausesOn: addDays(row.paid_until, GRACE_DAYS + 1),
-    upi,
+    upi: autopay.mode === 'live' ? null : upi,
+    autopay: canAutopay(businessId) ? { test: autopay.mode === 'test', ...await autopay.status(businessId) } : null,
     payments: await allQuery(
       'SELECT id, amount, reference, status, note, created_at, paid_until FROM payments WHERE business_id = ? ORDER BY id DESC LIMIT 12',
       [businessId]
     ),
   };
+};
+
+const startAutopay = async (businessId) => {
+  if (!canAutopay(businessId)) throw new autopay.AutopayError('Autopay is not open yet.');
+  const { paid_until: paidUntil } = await getQuery('SELECT paid_until FROM businesses WHERE id = ?', [businessId]);
+  await autopay.start(businessId, PRICE, paidUntil);
 };
 
 // The business says that it has paid. Returns an error message or null.
@@ -93,15 +108,17 @@ const report = async (businessId, reference) => {
 
 const overview = async () => {
   const upi = await getUpi();
+  const payable = await canPay();
   return {
     price: PRICE,
     upi,
+    autopay: autopay.mode,
     pending: await allQuery(
       `SELECT p.id, p.amount, p.reference, p.created_at, b.business_name, b.email, b.phone
        FROM payments p JOIN businesses b ON b.id = p.business_id WHERE p.status = 'pending' ORDER BY p.id`
     ),
     businesses: (await allQuery(`${PLAN} ORDER BY b.id DESC`)).map((b) => ({
-      id: b.id, name: b.business_name, email: b.email, phone: b.phone, paidUntil: b.paid_until, state: stateOf(b, !!upi),
+      id: b.id, name: b.business_name, email: b.email, phone: b.phone, paidUntil: b.paid_until, state: stateOf(b, payable), autopay: !!b.autopay,
     })),
   };
 };
@@ -130,4 +147,4 @@ const reject = async (paymentId, note) => (await runQuery(
   "UPDATE payments SET status = 'rejected', note = ? WHERE id = ? AND status = 'pending'", [note, paymentId]
 )).changes > 0;
 
-module.exports = { isAdmin, freeUntil, requirePlan, isPaused, status, report, overview, confirm, reject, setUpi };
+module.exports = { isAdmin, freeUntil, requirePlan, isPaused, status, report, overview, confirm, reject, setUpi, startAutopay };

@@ -9,6 +9,7 @@ const auth = require('./auth');
 const slots = require('./slots');
 const google = require('./google');
 const plan = require('./plan');
+const autopay = require('./autopay');
 const sheets = require('./sheets');
 const { now } = require('./time');
 const { cleanPhone } = require('./phone');
@@ -735,7 +736,25 @@ app.get('/api/public/queue-overview/:businessId', async (req, res) => {
 
 // ============ SUBSCRIPTION ============
 
-app.get('/api/plan', requireAuth, async (req, res) => res.json(await plan.status(req.businessId)));
+app.get('/api/plan', requireAuth, async (req, res) => {
+  if (req.query.fresh) await autopay.refresh(req.businessId);
+  res.json(await plan.status(req.businessId));
+});
+
+const changeAutopay = (change) => async (req, res) => {
+  if (await auth.tooMany(`autopay|${req.businessId}`, 10)) return busy(res);
+  try {
+    await change(req.businessId);
+  } catch (err) {
+    if (!(err instanceof autopay.AutopayError)) console.error('Autopay:', err.message);
+    return res.status(400).json({
+      error: err instanceof autopay.AutopayError ? err.message : 'This did not work at Razorpay. Please try again later.',
+    });
+  }
+  res.json(await plan.status(req.businessId));
+};
+app.post('/api/plan/autopay', requireAuth, changeAutopay(plan.startAutopay));
+app.delete('/api/plan/autopay', requireAuth, changeAutopay(autopay.cancel));
 
 // The owner sends the UPI reference number after paying
 app.post('/api/plan/payments', requireAuth, async (req, res) => {
@@ -842,9 +861,10 @@ app.delete('/api/sheet', requireAuth, async (req, res) => {
   res.json(await sheets.status(req.businessId));
 });
 
-// Called every night by the schedule in vercel.json. Open to anyone, because a second call on the
-// same day does nothing and the answer says nothing.
+// Called every night by the schedule in vercel.json: payments first, then the sheets. Open to anyone,
+// because a second call on the same day does nothing and the answer says nothing.
 app.get('/api/cron/sheets', async (req, res) => {
+  await autopay.nightly();
   await sheets.nightly();
   res.json({ message: 'Done' });
 });

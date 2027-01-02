@@ -22,7 +22,7 @@ const SECTIONS = [
   ]],
   ['Business accounts', [
     'We keep the business name, email, phone number if given, services and staff. Passwords are stored in a form that we cannot read, and the Google permission is stored encrypted.',
-    'When a business pays for QueueMate, we keep the amount, the date and the UPI reference number that the owner sends us. We do not see bank details or UPI PINs.',
+    'When a business pays for QueueMate, we keep the amount, the date and the UPI reference number that the owner sends us. With autopay, Razorpay handles the payment and tells us whether it arrived. We do not see bank details or UPI PINs.',
     'QueueMate runs on Vercel, and its database is hosted by Turso.',
   ]],
   ['Questions', [

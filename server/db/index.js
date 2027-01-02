@@ -118,6 +118,17 @@ const createTables = async () => {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`,
 
+    `CREATE TABLE IF NOT EXISTS autopay (
+      business_id INTEGER PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
+      mode TEXT NOT NULL,
+      status TEXT NOT NULL,
+      subscription_id TEXT,
+      link TEXT,
+      next_charge TEXT,
+      synced_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`,
+
     `CREATE TABLE IF NOT EXISTS settings (
       name TEXT PRIMARY KEY,
       value TEXT NOT NULL

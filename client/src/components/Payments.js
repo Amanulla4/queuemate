@@ -73,6 +73,7 @@ function Payments() {
 
           <section className="mt-10 max-w-2xl border-t border-gray-200 pt-6">
             <h3 className="text-lg font-semibold text-gray-800">Your UPI ID</h3>
+            {data.autopay === 'live' && <p className="mt-1 text-gray-600">Autopay is open, so businesses pay with Razorpay and this UPI ID is not shown.</p>}
             {editing ? (
               <form onSubmit={saveUpi} className="max-w-sm">
                 {!data.upi && <p className="mt-1 text-gray-600">Businesses can pay as soon as this is saved. Until then, nobody is paused.</p>}
@@ -93,7 +94,7 @@ function Payments() {
               {data.businesses.map((b) => (
                 <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                   <span className="min-w-0 break-words text-gray-800">{b.name}<span className="block break-all text-sm text-gray-600">{[b.email, b.phone].filter(Boolean).join(', ')}</span></span>
-                  <span className="text-sm text-gray-700">{STATES[b.state]}, until {longDate(b.paidUntil)}</span>
+                  <span className="text-sm text-gray-700">{STATES[b.state]}{b.autopay && ', autopay'}, until {longDate(b.paidUntil)}</span>
                 </li>
               ))}
             </ul>

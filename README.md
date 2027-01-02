@@ -43,7 +43,13 @@ Without Turso, data is stored in a local SQLite file. Put it on a persistent dis
 
 ## Subscription
 
-The first 30 days are free, then ₹1,499 a month (`server/plan.js`). Owners pay by UPI and send the reference
+The first 30 days are free, then ₹1,499 a month (`server/plan.js`).
+
+**Autopay:** with `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` set, owners approve once on Razorpay's page and are
+charged every month, starting after the days already covered. Payments are read from Razorpay every night and when
+the owner opens **Subscription**, so no webhook is needed. With test keys, only `ADMIN_BUSINESS_IDS` can try it.
+
+**Without live Razorpay keys:** owners pay by UPI and send the reference
 number in **Subscription**. The accounts in `ADMIN_BUSINESS_IDS` set the UPI ID and confirm payments in **Payments**.
 Five days after an unpaid month, new bookings, tokens, services and staff are paused. Nothing is deleted, and the
 queue, the records and the Google Sheet stay open. Nobody is paused while no UPI ID is set.

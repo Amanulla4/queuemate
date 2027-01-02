@@ -63,7 +63,9 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
   }, [activeTab]);
 
   const planNotice = () => {
-    if (!plan || !plan.upi || plan.admin || activeTab === 'subscription') return null;
+    if (!plan || !plan.canPay || plan.admin || activeTab === 'subscription') return null;
+    if (plan.autopay?.status === 'pending') return 'Your last payment did not go through. Please check that there is enough money in your account.';
+    if (plan.autopay?.on && plan.state !== 'paused') return null;
     if (plan.payments[0]?.status === 'pending') return null;
     if (plan.state === 'paused') return 'Your plan has ended. New bookings and tokens are paused.';
     if (plan.state === 'due') return `Your plan has ended. Please pay before ${longDate(plan.pausesOn)}, or new bookings and tokens will pause.`;

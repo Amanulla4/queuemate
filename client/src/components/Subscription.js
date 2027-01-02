@@ -4,6 +4,7 @@ import api from '../api';
 import { longDate } from '../dates';
 import { Field } from './AuthCard';
 import { CONTACT_EMAIL } from '../contact';
+import Autopay from './Autopay';
 
 const rupees = (n) => `₹${n.toLocaleString('en-IN')}`;
 const button = 'inline-flex min-h-[44px] items-center rounded-lg px-5 font-semibold disabled:opacity-60';
@@ -22,9 +23,9 @@ const headline = (plan) => {
   if (plan.admin) return ['Your own account', 'You never need to pay for it.'];
   const until = longDate(plan.paidUntil);
   switch (plan.state) {
-    case 'trial': return ['Your free month', `It ends on ${until}. After that, QueueMate is ${rupees(plan.price)} a month.`];
+    case 'trial': return ['Your free month', `It ends on ${until}. ${plan.autopay?.on ? 'Then your first payment is taken.' : `After that, QueueMate is ${rupees(plan.price)} a month.`}`];
     case 'active': return ['Your plan is active', `It is paid until ${until}.`];
-    case 'due': return ['Your plan has ended', plan.upi ? `It ended on ${until}. Everything still works for now.` : `It ended on ${until}. Everything keeps working until payment opens.`];
+    case 'due': return ['Your plan has ended', plan.canPay ? `It ended on ${until}. Everything still works for now.` : `It ended on ${until}. Everything keeps working until payment opens.`];
     default: return ['Your plan is paused', 'New bookings, tokens, services and staff are paused. Your records are safe, and today\'s queue and your Google Sheet still work.'];
   }
 };
@@ -40,12 +41,32 @@ function Subscription() {
   const load = useCallback(async () => {
     setError('');
     try {
-      setPlan((await api.get('/api/plan')).data);
+      setPlan((await api.get('/api/plan?fresh=1')).data);
     } catch {
       setError('No connection. Please try again.');
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  // While the owner approves on Razorpay's page, look every few seconds
+  const waiting = !!plan?.autopay?.link;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setInterval(() => document.visibilityState === 'visible' && load(), 6000);
+    return () => clearInterval(timer);
+  }, [waiting, load]);
+
+  const change = async (request) => {
+    setBusy(true);
+    setError('');
+    try {
+      setPlan((await request()).data);
+    } catch (err) {
+      setError(err.response?.data?.error || 'No connection. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const send = async (e) => {
     e.preventDefault();
@@ -91,7 +112,20 @@ function Subscription() {
         <p role="alert" className="mt-5 max-w-2xl rounded-lg bg-red-50 p-4 text-red-900">Payment {latest.reference}: {latest.note} Please check the number and send it again.</p>
       )}
 
-      {!plan.admin && !plan.upi && <p className="mt-6 text-gray-700">Payment is not open yet. You do not need to do anything now.</p>}
+      {plan.autopay && (
+        <>
+          {error && <p role="alert" className="mt-5 max-w-2xl rounded-lg bg-red-50 p-3 font-medium text-red-800">{error}</p>}
+          <Autopay
+            plan={plan}
+            busy={busy}
+            onStart={() => change(() => api.post('/api/plan/autopay'))}
+            onCancel={() => change(() => api.delete('/api/plan/autopay'))}
+            onCheck={load}
+          />
+        </>
+      )}
+
+      {!plan.admin && !plan.canPay && <p className="mt-6 text-gray-700">Payment is not open yet. You do not need to do anything now.</p>}
 
       {!plan.admin && plan.upi && !pending && (
         <section className="mt-8 max-w-2xl">
@@ -128,7 +162,7 @@ function Subscription() {
           <ul className="mt-2 divide-y divide-gray-200">
             {plan.payments.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                <span className="text-gray-800">{rupees(p.amount)}, {longDate(p.created_at.slice(0, 10))}<span className="block text-sm text-gray-600">Reference {p.reference}{p.paid_until && `, paid until ${longDate(p.paid_until)}`}</span></span>
+                <span className="text-gray-800">{rupees(p.amount)}, {longDate(p.created_at.slice(0, 10))}<span className="block text-sm text-gray-600">Reference {p.reference}{p.paid_until && `, paid until ${longDate(p.paid_until)}`}{p.status === 'confirmed' && p.note && `. ${p.note}`}</span></span>
                 <span className={`rounded-full px-3 py-1 text-sm font-medium ${LABELS[p.status][1]}`}>{LABELS[p.status][0]}</span>
               </li>
             ))}
@@ -137,7 +171,7 @@ function Subscription() {
       )}
 
       {!plan.admin && (
-        <p className="mt-10 text-gray-700">Need help with a payment? Write to <a href={`mailto:${CONTACT_EMAIL}`} className="break-all font-semibold text-indigo-700 underline">{CONTACT_EMAIL}</a>.</p>
+        <p className="mt-10 text-gray-700">Need help with a payment? Write to <a href={`mailto:${CONTACT_EMAIL}`} className="inline-block max-w-full break-words font-semibold text-indigo-700 underline">{CONTACT_EMAIL}</a>.</p>
       )}
     </div>
   );
