@@ -7,7 +7,13 @@ const { TZ } = require('./time');
 const API = process.env.RAZORPAY_URL || 'https://api.razorpay.com/v1';
 const keyId = process.env.RAZORPAY_KEY_ID?.trim();
 const secret = process.env.RAZORPAY_KEY_SECRET?.trim();
-const mode = !keyId || !secret ? null : keyId.startsWith('rzp_live_') ? 'live' : 'test';
+const mode = !secret ? null : (keyId?.match(/^rzp_(live|test)_\w+$/) || [])[1] || null;
+// Says what is wrong without showing the values
+if ((keyId || secret) && !mode) {
+  console.error(`Autopay is off: ${!keyId ? 'RAZORPAY_KEY_ID is missing' : !secret ? 'RAZORPAY_KEY_SECRET is missing' : 'RAZORPAY_KEY_ID does not start with rzp_test_ or rzp_live_'}`);
+} else if (mode && !/^\w{16,64}$/.test(secret)) {
+  console.error(`RAZORPAY_KEY_SECRET does not look like a secret: ${secret.startsWith('rzp_') ? 'it is a key ID' : `${secret.length} characters, or with other signs than letters and digits`}`);
+}
 
 const MONTHS = 120; // ten years, or until the owner cancels
 const ON = ['authenticated', 'active', 'pending']; // approved by the owner
@@ -32,6 +38,10 @@ const razorpay = async (method, path, body) => {
     throw new AutopayError('Razorpay did not answer. Please try again in a few minutes.');
   }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    console.error('Razorpay does not accept RAZORPAY_KEY_ID with RAZORPAY_KEY_SECRET');
+    throw new AutopayError('Autopay is not set up correctly yet. Please write to us.');
+  }
   if (!res.ok) throw new Error(`Razorpay answered ${res.status}: ${data.error?.description || 'no reason'}`);
   return data;
 };
