@@ -259,7 +259,10 @@ const connectGoogle = async (businessId, permission) => {
     }
   }
   if (!sheetId) {
-    sheetId = (await call('', { properties: { title: `QueueMate records - ${business.business_name}` } })).spreadsheetId;
+    sheetId = (await call('', {
+      properties: { title: `QueueMate records - ${business.business_name}` },
+      sheets: [{ properties: { title: TOTALS } }], // instead of an empty "Sheet1"
+    })).spreadsheetId;
   }
   await useSheet(businessId, sheetId, permission);
 };

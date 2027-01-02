@@ -45,8 +45,9 @@ const fake = http.createServer(async (req, res) => {
   if (down) return send(503, {});
   if (req.method === 'POST' && req.url === '/') {
     const made = String.fromCharCode(103 + Object.keys(files).length).repeat(44);
-    files[made] = {};
-    names[made] = JSON.parse(body).properties.title;
+    const asked = JSON.parse(body);
+    files[made] = { 0: { properties: { sheetId: 0, title: asked.sheets?.[0].properties.title || 'Sheet1' }, rows: [] } };
+    names[made] = asked.properties.title;
     return send(200, { spreadsheetId: made });
   }
   const id = req.url.slice(1).split(/[?:/]/)[0];
@@ -238,6 +239,7 @@ test('connecting makes a sheet with all months, and the permission is stored enc
   assert.equal(res.body.withGoogle, true);
   const id = sheetOf(res.body);
   assert.equal(names[id], 'QueueMate records - google@test.com');
+  assert.deepEqual(Object.values(files[id]).map((t) => t.properties.title).sort(), ['Monthly totals', title(local()), title(monthsAgo(1))].sort());
   assert.deepEqual(tab(id, title(monthsAgo(1))).slice(1).map((r) => [r[4], r[5]]).sort(), [['Old B', '9000000002'], ['Old', '']]);
   assert.equal(tab(id, title(local()))[1][4], 'New');
   const [{ google_permission: saved }] = await sql('SELECT google_permission FROM businesses WHERE id = ?', [g.businessId]);
