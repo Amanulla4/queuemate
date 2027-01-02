@@ -105,6 +105,22 @@ const createTables = async () => {
       state_hash TEXT PRIMARY KEY,
       business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
       expires_at DATETIME NOT NULL
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+      amount INTEGER NOT NULL,
+      reference TEXT NOT NULL,
+      status TEXT NOT NULL,
+      note TEXT,
+      paid_until TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS settings (
+      name TEXT PRIMARY KEY,
+      value TEXT NOT NULL
     )`
   ];
 
@@ -127,6 +143,11 @@ const createTables = async () => {
   await addColumn('businesses', 'sheet_error', 'TEXT');
   await addColumn('businesses', 'google_permission', 'TEXT');
   await addColumn('businesses', 'closed_month', 'TEXT');
+  await addColumn('businesses', 'paid_until', 'TEXT');
+  // Accounts from before the subscription get their free month from now
+  await runQuery("UPDATE businesses SET paid_until = date('now', '+30 days') WHERE paid_until IS NULL");
+  // A UPI reference can only be used once
+  await runQuery("CREATE UNIQUE INDEX IF NOT EXISTS idx_reference ON payments (reference) WHERE status != 'rejected'");
   // One sheet belongs to one business, so nobody can write into another one's sheet
   await runQuery('CREATE UNIQUE INDEX IF NOT EXISTS idx_sheet ON businesses (sheet_id)');
   await runQuery('CREATE INDEX IF NOT EXISTS idx_queue_day ON queue_tokens (business_id, token_date)');

@@ -8,11 +8,13 @@ const { runQuery, getQuery, allQuery, createTables } = require('./db');
 const auth = require('./auth');
 const slots = require('./slots');
 const google = require('./google');
+const plan = require('./plan');
 const sheets = require('./sheets');
 const { now } = require('./time');
 const { cleanPhone } = require('./phone');
 
 const { requireAuth } = auth;
+const { requirePlan } = plan;
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -73,8 +75,8 @@ app.post('/api/register', async (req, res) => {
     const existing = await getQuery('SELECT id FROM businesses WHERE lower(email) = ?', [cleanEmail]);
     if (existing) return res.status(400).json({ error: 'Email already exists' });
     const result = await runQuery(
-      'INSERT INTO businesses (business_name, email, password, phone) VALUES (?, ?, ?, ?)',
-      [name, cleanEmail, await auth.hashPassword(password), phone || null]
+      'INSERT INTO businesses (business_name, email, password, phone, paid_until) VALUES (?, ?, ?, ?, ?)',
+      [name, cleanEmail, await auth.hashPassword(password), phone || null, plan.freeUntil()]
     );
     res.status(201).json({ message: 'Business registered successfully', businessId: result.lastID });
   } catch (err) {
@@ -176,7 +178,7 @@ app.get('/api/services/:businessId', requireAuth, async (req, res) => {
 });
 
 // Add a new service
-app.post('/api/services', requireAuth, async (req, res) => {
+app.post('/api/services', requireAuth, requirePlan, async (req, res) => {
   const { businessId } = req;
   const service = readService(req.body);
   if (!service) return res.status(400).json({ error: SERVICE_ERROR });
@@ -227,7 +229,7 @@ app.get('/api/staff/:businessId', requireAuth, async (req, res) => {
 });
 
 // Add a new staff member
-app.post('/api/staff', requireAuth, async (req, res) => {
+app.post('/api/staff', requireAuth, requirePlan, async (req, res) => {
   const { businessId } = req;
   const name = text(req.body?.name, 80);
   const role = req.body?.role ? text(req.body.role, 80) : null;
@@ -287,8 +289,12 @@ app.get('/api/public/business/:businessId', async (req, res) => {
     return res.status(404).json({ error: 'Business not found' });
   }
 
+  // While the plan is paused, customers can look at the queue but not book or take a token
+  const paused = await plan.isPaused(business.id);
+  if (paused) business.self_tokens = 0;
+
   // Get services for this business
-  const services = await allQuery(
+  const services = paused ? [] : await allQuery(
     'SELECT id, name, duration_minutes, price FROM services WHERE business_id = ?',
     [businessId]
   );
@@ -322,7 +328,9 @@ app.post('/api/public/appointments', async (req, res) => {
   }
 
   const service = await slots.getService(businessId, serviceId);
-  if (!service) return res.status(400).json({ error: 'This service is not available' });
+  if (!service || await plan.isPaused(Number(businessId))) {
+    return res.status(400).json({ error: 'This service is not available' });
+  }
 
   const start = slots.toMinutes(time);
   const duration = service.duration_minutes;
@@ -566,7 +574,7 @@ app.get('/api/queue/:businessId', requireAuth, async (req, res) => {
 });
 
 // Add a new walk-in customer
-app.post('/api/queue', requireAuth, async (req, res) => {
+app.post('/api/queue', requireAuth, requirePlan, async (req, res) => {
   const { customerName, customerPhone } = req.body || {};
   const name = text(customerName, 80);
   if (!name) return res.status(400).json({ error: 'Please enter a name of up to 80 characters' });
@@ -636,7 +644,7 @@ app.post('/api/public/queue/:businessId', async (req, res) => {
   const name = text(req.body?.name, 80);
   const business = await getQuery('SELECT id, self_tokens FROM businesses WHERE id = ?', [req.params.businessId]);
   if (!business) return res.status(404).json({ error: 'Business not found' });
-  if (!business.self_tokens) return res.status(403).json({ error: 'Please take your token at the counter.' });
+  if (!business.self_tokens || await plan.isPaused(business.id)) return res.status(403).json({ error: 'Please take your token at the counter.' });
   if (!name) return res.status(400).json({ error: 'Please enter your name.' });
   const clean = cleanPhone(phone);
   if (!clean) return res.status(400).json({ error: 'Please enter a correct phone number.' });
@@ -723,6 +731,48 @@ app.get('/api/public/queue-overview/:businessId', async (req, res) => {
     currentlyServing: (await getServing(businessId, 'token_number')) || null,
     recentActivity
   });
+});
+
+// ============ SUBSCRIPTION ============
+
+app.get('/api/plan', requireAuth, async (req, res) => res.json(await plan.status(req.businessId)));
+
+// The owner sends the UPI reference number after paying
+app.post('/api/plan/payments', requireAuth, async (req, res) => {
+  const reference = typeof req.body?.reference === 'string' ? req.body.reference.replace(/\s/g, '') : '';
+  if (!/^\d{12}$/.test(reference)) {
+    return res.status(400).json({ error: 'Please enter the 12-digit UPI reference number (UTR) from your payment app.' });
+  }
+  if (await auth.tooMany(`payment|${req.businessId}`, 10)) return busy(res);
+  const problem = await plan.report(req.businessId, reference);
+  if (problem) return res.status(409).json({ error: problem });
+  res.status(201).json(await plan.status(req.businessId));
+});
+
+const requireAdmin = (req, res, next) => (
+  plan.isAdmin(req.businessId) ? next() : res.status(403).json({ error: 'Not allowed' })
+);
+
+app.get('/api/admin', requireAuth, requireAdmin, async (req, res) => res.json(await plan.overview()));
+
+app.put('/api/admin/upi', requireAuth, requireAdmin, async (req, res) => {
+  const id = text(req.body?.id, 100);
+  const name = text(req.body?.name, 50);
+  if (!id || !/^[\w.-]{2,}@[a-z][a-z0-9]+$/i.test(id) || !name) {
+    return res.status(400).json({ error: 'Please enter a correct UPI ID, like name@bank, and the name on the account.' });
+  }
+  await plan.setUpi(id, name);
+  res.json(await plan.overview());
+});
+
+app.put('/api/admin/payments/:paymentId', requireAuth, requireAdmin, async (req, res) => {
+  const { action } = req.body || {};
+  if (!['confirm', 'reject'].includes(action)) return res.status(400).json({ error: 'Invalid request' });
+  const done = action === 'confirm'
+    ? await plan.confirm(req.params.paymentId)
+    : await plan.reject(req.params.paymentId, text(req.body.note, 200) || 'We could not find this payment.');
+  if (!done) return res.status(404).json({ error: 'This payment was already handled.' });
+  res.json(await plan.overview());
 });
 
 // ============ GOOGLE SHEETS ============

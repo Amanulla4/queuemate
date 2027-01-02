@@ -9,6 +9,8 @@ import {
   LinkIcon, 
   LockClosedIcon,
   TableCellsIcon,
+  CreditCardIcon,
+  BanknotesIcon,
   ArrowRightOnRectangleIcon,
   ClockIcon,
   UserGroupIcon
@@ -19,6 +21,9 @@ import CustomerLinks from './CustomerLinks';
 import Logo from './Logo';
 import Account from './Account';
 import GoogleSheet from './GoogleSheet';
+import Subscription from './Subscription';
+import Payments from './Payments';
+import { longDate } from '../dates';
 import AppointmentCalendar from './AppointmentCalendar';
 import QueueManagement from './QueueManagement';
 
@@ -27,6 +32,7 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
   const [greeting, setGreeting] = useState('');
   const [overview, setOverview] = useState(null);
   const [hasSheet, setHasSheet] = useState(true);
+  const [plan, setPlan] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -50,6 +56,22 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
       .catch((error) => console.error('Error fetching sheet:', error));
   }, [activeTab, businessId]);
 
+  useEffect(() => {
+    api.get('/api/plan')
+      .then((response) => setPlan(response.data))
+      .catch((error) => console.error('Error fetching plan:', error));
+  }, [activeTab]);
+
+  const planNotice = () => {
+    if (!plan || !plan.upi || plan.admin || activeTab === 'subscription') return null;
+    if (plan.payments[0]?.status === 'pending') return null;
+    if (plan.state === 'paused') return 'Your plan has ended. New bookings and tokens are paused.';
+    if (plan.state === 'due') return `Your plan has ended. Please pay before ${longDate(plan.pausesOn)}, or new bookings and tokens will pause.`;
+    if (plan.daysLeft <= 7) return `Your ${plan.state === 'trial' ? 'free month' : 'plan'} ends on ${longDate(plan.paidUntil)}.`;
+    return null;
+  };
+  const notice = planNotice();
+
   const navigation = [
     { name: 'Overview', id: 'overview', icon: HomeIcon, description: 'Business insights & metrics' },
     { name: 'Services', id: 'services', icon: CalendarIcon, description: 'Manage your offerings' },
@@ -58,6 +80,8 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
     { name: 'Queue', id: 'queue', icon: UserGroupIcon, description: 'Walk-in queue management' },
     { name: 'Customer Links', id: 'booking', icon: LinkIcon, description: 'Links and QR codes' },
     { name: 'Google Sheet', id: 'sheet', icon: TableCellsIcon, description: 'Monthly records' },
+    { name: 'Subscription', id: 'subscription', icon: CreditCardIcon, description: 'Plan and payment' },
+    ...(plan?.admin ? [{ name: 'Payments', id: 'payments', icon: BanknotesIcon, description: 'Confirm payments' }] : []),
     { name: 'Account', id: 'account', icon: LockClosedIcon, description: 'Password and devices' },
   ];
 
@@ -165,6 +189,12 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
 
       {/* Main Content */}
       <main className="lg:ml-80 p-4 lg:p-8">
+        {notice && (
+          <div role="status" className={`mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5 ${plan.state === 'paused' ? 'border-red-300 bg-red-50 text-red-950' : 'border-amber-300 bg-amber-50 text-amber-950'}`}>
+            <p className="max-w-2xl font-medium">{notice}</p>
+            <button type="button" onClick={() => setActiveTab('subscription')} className="min-h-[44px] rounded-lg bg-indigo-600 px-5 font-semibold text-white hover:bg-indigo-700">Open Subscription</button>
+          </div>
+        )}
         <AnimatePresence mode="wait">
           {activeTab === 'overview' && (
             <motion.div
@@ -311,6 +341,30 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
               className="bg-white rounded-2xl shadow-sm border border-gray-100"
             >
               <GoogleSheet />
+            </motion.div>
+          )}
+
+          {activeTab === 'subscription' && (
+            <motion.div
+              key="subscription"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="bg-white rounded-2xl shadow-sm border border-gray-100"
+            >
+              <Subscription />
+            </motion.div>
+          )}
+
+          {activeTab === 'payments' && plan?.admin && (
+            <motion.div
+              key="payments"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="bg-white rounded-2xl shadow-sm border border-gray-100"
+            >
+              <Payments />
             </motion.div>
           )}
 

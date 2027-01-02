@@ -29,7 +29,7 @@ function Register({ onLogin, onSwitch }) {
   };
 
   return (
-    <AuthCard title="Create your account" text="Take bookings and run your walk-in queue." button="Create account" busy={busy} error={error} onSubmit={submit} onSwitch={onSwitch} switchText="Already have an account?" switchLabel="Log in">
+    <AuthCard title="Create your account" text="The first month is free, then ₹1,499 a month. You do not need a card." button="Create account" busy={busy} error={error} onSubmit={submit} onSwitch={onSwitch} switchText="Already have an account?" switchLabel="Log in">
       <Field label="Business name" type="text" name="businessName" autoComplete="organization" required maxLength={80} value={form.businessName} onChange={change} />
       <Field label="Email" type="email" name="email" autoComplete="email" required value={form.email} onChange={change} />
       <Field label="Password" note="at least 8 characters" type="password" name="password" autoComplete="new-password" minLength={8} required value={form.password} onChange={change} />

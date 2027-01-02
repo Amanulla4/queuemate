@@ -41,6 +41,13 @@ cd ../server && npm ci --omit=dev && npm start
 
 Without Turso, data is stored in a local SQLite file. Put it on a persistent disk with `DB_PATH`.
 
+## Subscription
+
+The first 30 days are free, then ₹1,499 a month (`server/plan.js`). Owners pay by UPI and send the reference
+number in **Subscription**. The accounts in `ADMIN_BUSINESS_IDS` set the UPI ID and confirm payments in **Payments**.
+Five days after an unpaid month, new bookings, tokens, services and staff are paused. Nothing is deleted, and the
+queue, the records and the Google Sheet stay open. Nobody is paused while no UPI ID is set.
+
 ## Google Sheets
 
 Optional. Needed once for the whole app, in Google Cloud:

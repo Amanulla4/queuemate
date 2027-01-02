@@ -191,7 +191,7 @@ function CustomerBooking({ businessId }) {
       {step === 1 && (
         <>
           <Title innerRef={heading}>What do you need?</Title>
-          {services.length === 0 && <p className="mt-4 text-slate-600">Online booking is not open yet. Please contact {business.business_name} directly.</p>}
+          {services.length === 0 && <p className="mt-4 text-slate-600">Online booking is not open right now. Please contact {business.business_name} directly.</p>}
           <ul className="mt-5 space-y-3">
             {services.map((item) => (
               <li key={item.id}>
