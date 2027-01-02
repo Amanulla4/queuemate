@@ -37,9 +37,11 @@ const razorpay = async (method, path, body) => {
   } catch {
     throw new AutopayError('Razorpay did not answer. Please try again in a few minutes.');
   }
-  const data = await res.json().catch(() => ({}));
+  const answer = await res.text();
+  let data = {};
+  try { data = JSON.parse(answer); } catch { /* not JSON */ }
   if (res.status === 401) {
-    console.error('Razorpay does not accept RAZORPAY_KEY_ID with RAZORPAY_KEY_SECRET');
+    console.error('Razorpay does not accept RAZORPAY_KEY_ID with RAZORPAY_KEY_SECRET:', answer.slice(0, 300));
     throw new AutopayError('Autopay is not set up correctly yet. Please write to us.');
   }
   if (!res.ok) throw new Error(`Razorpay answered ${res.status}: ${data.error?.description || 'no reason'}`);
