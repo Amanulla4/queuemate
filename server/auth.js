@@ -4,8 +4,6 @@ const { runQuery, getQuery, allQuery } = require('./db');
 
 const scrypt = promisify(crypto.scrypt);
 const SESSION_DAYS = 7;
-const MAX_FAILURES = 10;
-const FAILURE_WINDOW_MINUTES = 15;
 
 const hashPassword = async (password) => {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -60,24 +58,54 @@ const requireAuth = async (req, res, next) => {
   next();
 };
 
-// Slows down password guessing and token flooding. Stored in the database so it works across server instances.
-const loginBlocked = async (key, max = MAX_FAILURES) => {
-  const row = await getQuery(
-    "SELECT count FROM login_failures WHERE key = ? AND expires_at > datetime('now')", [key]
-  );
-  return !!row && row.count >= max;
-};
-const recordFailure = async (key) => {
+// Counts one attempt and returns true if there were too many. Counting and checking is one step, so
+// many requests at the same moment can't slip through. Stored in the database so it works across
+// server instances.
+const tooMany = async (key, max, minutes = 15) => {
+  const until = `datetime('now', '+${Number(minutes)} minutes')`;
   await runQuery("DELETE FROM login_failures WHERE expires_at <= datetime('now')");
-  await runQuery(
-    `INSERT INTO login_failures (key, count, expires_at) VALUES (?, 1, datetime('now', '+${FAILURE_WINDOW_MINUTES} minutes'))
-     ON CONFLICT (key) DO UPDATE SET count = count + 1`,
+  const { count } = await getQuery(
+    `INSERT INTO login_failures (key, count, expires_at) VALUES (?, 1, ${until})
+     ON CONFLICT (key) DO UPDATE SET count = count + 1 RETURNING count`,
     [key]
   );
+  return count > max;
 };
-const clearFailures = (key) => runQuery('DELETE FROM login_failures WHERE key = ?', [key]);
+const clearAttempts = (key) => runQuery('DELETE FROM login_failures WHERE key = ?', [key]);
+
+// Returns what is wrong with a new password, or null
+const COMMON = new Set(`password passw0rd p@ssword p@ssw0rd qwerty qwertyui qwertyuiop asdfghjkl zxcvbnm 1q2w3e4r
+  1q2w3e4r5t 1qaz2wsx abcdefgh abcd iloveyou welcome admin administrator letmein sunshine princess football
+  cricket india bharat krishna jaishreeram abc queuemate clinic hospital salon business`.split(/\s+/));
+const passwordProblem = (password, email) => {
+  if (typeof password !== 'string' || password.length < 8 || password.length > 200) {
+    return 'Password must be at least 8 characters';
+  }
+  const lower = password.toLowerCase();
+  // "Password@123" is as easy to guess as "password"
+  const word = lower.replace(/[\d\W_]+$/, '');
+  if (/^\d+$/.test(password) || /^(.)\1+$/.test(password) || COMMON.has(lower) || COMMON.has(word)
+    || lower === email || word === email.split('@')[0]) {
+    return 'This password is too easy to guess. Please choose another one.';
+  }
+  return null;
+};
+
+// Logs out every device and returns a new session for this one
+const replaceSessions = async (businessId) => {
+  await runQuery('DELETE FROM sessions WHERE business_id = ?', [businessId]);
+  return createSession(businessId);
+};
+
+// Checked when the email is unknown, so the answer takes equally long and does not reveal that
+let decoy;
+const checkPassword = async (password, stored) => {
+  decoy = decoy || hashPassword(crypto.randomBytes(16).toString('hex'));
+  const correct = await verifyPassword(password, stored || await decoy);
+  return !!stored && correct;
+};
 
 module.exports = {
-  hashPassword, verifyPassword, hashOldPasswords, hashToken, createSession, endSession,
-  requireAuth, loginBlocked, recordFailure, clearFailures,
+  hashPassword, checkPassword, hashOldPasswords, hashToken, createSession, replaceSessions, endSession,
+  requireAuth, tooMany, clearAttempts, passwordProblem,
 };

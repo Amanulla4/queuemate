@@ -7,6 +7,7 @@ import {
   CalendarIcon, 
   UsersIcon, 
   LinkIcon, 
+  LockClosedIcon,
   ArrowRightOnRectangleIcon,
   ClockIcon,
   UserGroupIcon
@@ -15,6 +16,7 @@ import ServiceManagement from './ServiceManagement';
 import StaffManagement from './StaffManagement';
 import CustomerLinks from './CustomerLinks';
 import Logo from './Logo';
+import Account from './Account';
 import AppointmentCalendar from './AppointmentCalendar';
 import QueueManagement from './QueueManagement';
 
@@ -49,6 +51,7 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
     { name: 'Appointments', id: 'appointments', icon: ClockIcon, description: 'View & manage bookings' },
     { name: 'Queue', id: 'queue', icon: UserGroupIcon, description: 'Walk-in queue management' },
     { name: 'Customer Links', id: 'booking', icon: LinkIcon, description: 'Links and QR codes' },
+    { name: 'Account', id: 'account', icon: LockClosedIcon, description: 'Password and devices' },
   ];
 
   const stats = [
@@ -280,6 +283,18 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
               className="bg-white rounded-2xl shadow-sm border border-gray-100"
             >
               <CustomerLinks businessId={businessId} businessName={businessName} />
+            </motion.div>
+          )}
+
+          {activeTab === 'account' && (
+            <motion.div
+              key="account"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="bg-white rounded-2xl shadow-sm border border-gray-100"
+            >
+              <Account />
             </motion.div>
           )}
         </AnimatePresence>

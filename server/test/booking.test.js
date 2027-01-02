@@ -2,7 +2,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const { startServer } = require('./helpers');
 
-const DATE = '2099-01-05';
+const DATE = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
 let s, a, short, long;
 const book = (extra) => s.call('POST', '/public/appointments', {
   businessId: a.businessId, serviceId: short, customerName: 'C', date: DATE, time: '10:00:00', ...extra,
@@ -34,7 +34,8 @@ test('slots follow the service duration', async () => {
 
 test('bad bookings are refused', async () => {
   assert.equal((await book({ date: '2001-01-01' })).status, 400);
-  assert.equal((await book({ date: '2099-02-31' })).status, 400);
+  assert.equal((await book({ date: `${new Date().getFullYear() + 1}-02-31` })).status, 400);
+  assert.equal((await book({ date: '2099-01-05' })).status, 400);
   assert.equal((await book({ time: 'banana' })).status, 400);
   assert.equal((await book({ time: '03:00' })).status, 400);
   assert.equal((await book({ serviceId: 999 })).status, 400);

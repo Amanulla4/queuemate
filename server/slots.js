@@ -39,10 +39,16 @@ const loadDay = async (businessId, date, ignoreAppointmentId = 0) => {
   };
 };
 
-// Every start time on this date that fits the opening hours and is not in the past
+// Bookings are open for one year ahead
+const lastDate = () => {
+  const [year, ...rest] = now().date.split('-');
+  return [Number(year) + 1, ...rest].join('-');
+};
+
+// Every start time on this date that fits the opening hours, is not in the past and not too far ahead
 const possibleStarts = (date, duration) => {
   const current = now();
-  if (date < current.date) return [];
+  if (date < current.date || date > lastDate()) return [];
   const starts = [];
   for (let m = OPEN; m + duration <= CLOSE; m += STEP) {
     if (date > current.date || m > current.minutes) starts.push(m);

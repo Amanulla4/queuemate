@@ -18,8 +18,23 @@ const PORT = process.env.PORT || 5000;
 // On Vercel the visitor's address arrives in a header set by its proxy
 if (process.env.VERCEL) app.set('trust proxy', 1);
 
-app.use(cors());
-app.use(express.json());
+app.disable('x-powered-by');
+
+// The website and the API share one address. Only local development needs another one.
+app.use('/api', cors({ origin: process.env.WEBSITE_URL || (process.env.VERCEL ? false : 'http://localhost:3000') }));
+app.use('/api', (req, res, next) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  next();
+});
+app.use(express.json({ limit: '10kb' }));
+
+// Trimmed text, or null if it is missing, too long or not text
+const text = (value, max) => {
+  const clean = typeof value === 'string' ? value.trim() : '';
+  return clean && clean.length <= max ? clean : null;
+};
+const isPhone = (value) => typeof value === 'string' && /^[+\d\s().-]{6,20}$/.test(value.trim());
+const busy = (res) => res.status(429).json({ error: 'Too many attempts. Please try again in 15 minutes.' });
 
 // Set up the database once, before the first request is answered. Try again if it failed.
 let ready;
@@ -35,30 +50,29 @@ app.use('/api', async (req, res, next) => {
   next();
 });
 
-// Test database connection
-app.get('/api/test-db', async (req, res) => {
-  const result = await getQuery('SELECT datetime(\'now\') as now');
-  res.json({ message: 'Database connected', time: result.now });
-});
-
 // Register a new business
 app.post('/api/register', async (req, res) => {
   const { businessName, email, password, phone } = req.body || {};
 
-  if (![businessName, email, password].every((v) => typeof v === 'string' && v.trim())) {
+  const name = text(businessName, 80);
+  const cleanEmail = text(email, 254)?.toLowerCase();
+  if (!name || !cleanEmail || !password) {
     return res.status(400).json({ error: 'Business name, email, and password are required' });
   }
-  if (password.length < 8 || password.length > 200) {
-    return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return res.status(400).json({ error: 'This email address is not correct' });
   }
+  if (phone && !isPhone(phone)) return res.status(400).json({ error: 'This phone number is not correct' });
+  const problem = auth.passwordProblem(password, cleanEmail);
+  if (problem) return res.status(400).json({ error: problem });
+  if (await auth.tooMany(`register|${req.ip}`, 10)) return busy(res);
 
-  const cleanEmail = email.trim().toLowerCase();
   try {
     const existing = await getQuery('SELECT id FROM businesses WHERE lower(email) = ?', [cleanEmail]);
     if (existing) return res.status(400).json({ error: 'Email already exists' });
     const result = await runQuery(
       'INSERT INTO businesses (business_name, email, password, phone) VALUES (?, ?, ?, ?)',
-      [businessName.trim(), cleanEmail, await auth.hashPassword(password), phone || null]
+      [name, cleanEmail, await auth.hashPassword(password), phone || null]
     );
     res.status(201).json({ message: 'Business registered successfully', businessId: result.lastID });
   } catch (err) {
@@ -73,26 +87,28 @@ app.post('/api/register', async (req, res) => {
 app.post('/api/login', async (req, res) => {
   const { email, password } = req.body || {};
 
-  if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
+  const cleanEmail = text(email, 254)?.toLowerCase();
+  if (!cleanEmail || typeof password !== 'string' || !password || password.length > 200) {
     return res.status(400).json({ error: 'Email and password are required' });
   }
 
-  const cleanEmail = email.trim().toLowerCase();
+  // One visitor trying one account, one visitor trying many accounts, many visitors trying one account
   const key = `${req.ip}|${cleanEmail}`;
-  if (await auth.loginBlocked(key)) {
-    return res.status(429).json({ error: 'Too many attempts. Please try again in 15 minutes.' });
+  const accountKey = `account|${cleanEmail}`;
+  if (await auth.tooMany(key, 10) || await auth.tooMany(`login|${req.ip}`, 60) || await auth.tooMany(accountKey, 100)) {
+    return busy(res);
   }
 
   const business = await getQuery(
     'SELECT id, business_name, password FROM businesses WHERE lower(email) = ?',
     [cleanEmail]
   );
-  if (!business || !(await auth.verifyPassword(password, business.password))) {
-    await auth.recordFailure(key);
+  if (!(await auth.checkPassword(password, business?.password))) {
     return res.status(401).json({ error: 'Invalid email or password' });
   }
 
-  await auth.clearFailures(key);
+  await auth.clearAttempts(key);
+  await auth.clearAttempts(accountKey);
   res.json({
     message: 'Login successful',
     token: await auth.createSession(business.id),
@@ -106,7 +122,45 @@ app.post('/api/logout', requireAuth, async (req, res) => {
   res.json({ message: 'Logged out' });
 });
 
+// Change the password. Every other device is logged out.
+app.put('/api/password', requireAuth, async (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 200) {
+    return res.status(400).json({ error: 'Please enter your current password' });
+  }
+  const key = `password|${req.businessId}`;
+  if (await auth.tooMany(key, 10)) return busy(res);
+
+  const business = await getQuery('SELECT email, password FROM businesses WHERE id = ?', [req.businessId]);
+  if (!(await auth.checkPassword(currentPassword, business.password))) {
+    return res.status(400).json({ error: 'Your current password is not correct' });
+  }
+  const problem = auth.passwordProblem(newPassword, business.email.toLowerCase());
+  if (problem) return res.status(400).json({ error: problem });
+
+  await runQuery('UPDATE businesses SET password = ? WHERE id = ?', [await auth.hashPassword(newPassword), req.businessId]);
+  await auth.clearAttempts(key);
+  res.json({ message: 'Password changed', token: await auth.replaceSessions(req.businessId) });
+});
+
+app.post('/api/logout-others', requireAuth, async (req, res) => {
+  res.json({ message: 'Other devices are logged out', token: await auth.replaceSessions(req.businessId) });
+});
+
 // ============ SERVICE MANAGEMENT ============
+
+// The checked values, or null if something is wrong
+const readService = ({ name, duration_minutes, price } = {}) => {
+  const service = {
+    name: text(name, 100),
+    minutes: Number(duration_minutes),
+    price: price === null || price === undefined || price === '' ? null : Number(price),
+  };
+  const correct = service.name && Number.isInteger(service.minutes) && service.minutes >= 1 && service.minutes <= 540
+    && (service.price === null || (service.price >= 0 && service.price <= 10000000));
+  return correct ? service : null;
+};
+const SERVICE_ERROR = 'Please enter a name, a duration of 1 to 540 minutes and a correct price';
 
 // Get all services for a business
 app.get('/api/services/:businessId', requireAuth, async (req, res) => {
@@ -122,15 +176,12 @@ app.get('/api/services/:businessId', requireAuth, async (req, res) => {
 // Add a new service
 app.post('/api/services', requireAuth, async (req, res) => {
   const { businessId } = req;
-  const { name, duration_minutes, price } = req.body || {};
-
-  if (!name || !(duration_minutes > 0)) {
-    return res.status(400).json({ error: 'Name and duration are required' });
-  }
+  const service = readService(req.body);
+  if (!service) return res.status(400).json({ error: SERVICE_ERROR });
 
   const result = await runQuery(
     'INSERT INTO services (business_id, name, duration_minutes, price) VALUES (?, ?, ?, ?)',
-    [businessId, name, duration_minutes, price || null]
+    [businessId, service.name, service.minutes, service.price || null]
   );
   res.status(201).json({ message: 'Service added', serviceId: result.lastID });
 });
@@ -138,15 +189,12 @@ app.post('/api/services', requireAuth, async (req, res) => {
 // Update a service
 app.put('/api/services/:serviceId', requireAuth, async (req, res) => {
   const { serviceId } = req.params;
-  const { name, duration_minutes, price } = req.body || {};
-
-  if (!name || !(duration_minutes > 0)) {
-    return res.status(400).json({ error: 'Name and duration are required' });
-  }
+  const service = readService(req.body);
+  if (!service) return res.status(400).json({ error: SERVICE_ERROR });
 
   const result = await runQuery(
     'UPDATE services SET name = ?, duration_minutes = ?, price = ? WHERE id = ? AND business_id = ?',
-    [name, duration_minutes, price || null, serviceId, req.businessId]
+    [service.name, service.minutes, service.price || null, serviceId, req.businessId]
   );
   if (!result.changes) return res.status(404).json({ error: 'Not found' });
   res.json({ message: 'Service updated' });
@@ -179,15 +227,15 @@ app.get('/api/staff/:businessId', requireAuth, async (req, res) => {
 // Add a new staff member
 app.post('/api/staff', requireAuth, async (req, res) => {
   const { businessId } = req;
-  const { name, role } = req.body || {};
-
-  if (!name) {
-    return res.status(400).json({ error: 'Name is required' });
+  const name = text(req.body?.name, 80);
+  const role = req.body?.role ? text(req.body.role, 80) : null;
+  if (!name || (req.body.role && !role)) {
+    return res.status(400).json({ error: 'Please enter a name and role of up to 80 characters' });
   }
 
   const result = await runQuery(
     'INSERT INTO staff (business_id, name, role) VALUES (?, ?, ?)',
-    [businessId, name, role || null]
+    [businessId, name, role]
   );
   res.status(201).json({ message: 'Staff added', staffId: result.lastID });
 });
@@ -195,15 +243,15 @@ app.post('/api/staff', requireAuth, async (req, res) => {
 // Update a staff member
 app.put('/api/staff/:staffId', requireAuth, async (req, res) => {
   const { staffId } = req.params;
-  const { name, role } = req.body || {};
-
-  if (!name) {
-    return res.status(400).json({ error: 'Name is required' });
+  const name = text(req.body?.name, 80);
+  const role = req.body?.role ? text(req.body.role, 80) : null;
+  if (!name || (req.body.role && !role)) {
+    return res.status(400).json({ error: 'Please enter a name and role of up to 80 characters' });
   }
 
   const result = await runQuery(
     'UPDATE staff SET name = ?, role = ? WHERE id = ? AND business_id = ?',
-    [name, role || null, staffId, req.businessId]
+    [name, role, staffId, req.businessId]
   );
   if (!result.changes) return res.status(404).json({ error: 'Not found' });
   res.json({ message: 'Staff updated' });
@@ -221,6 +269,8 @@ app.delete('/api/staff/:staffId', requireAuth, async (req, res) => {
 });
 
 // ============ CUSTOMER BOOKING ============
+
+const MAX_BOOKINGS_PER_ADDRESS = 20; // every 15 minutes
 
 // Get business details by ID (for public booking page)
 app.get('/api/public/business/:businessId', async (req, res) => {
@@ -258,10 +308,14 @@ app.get('/api/public/business/:businessId', async (req, res) => {
 app.post('/api/public/appointments', async (req, res) => {
   const { businessId, serviceId, staffId, customerName, customerPhone, date, time } = req.body || {};
 
-  if (!businessId || !serviceId || typeof customerName !== 'string' || !customerName.trim() || !date || !time) {
+  const name = text(customerName, 80);
+  if (!Number.isInteger(Number(businessId)) || !Number.isInteger(Number(serviceId)) || !name || !date || !time) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
-  if (!slots.isDate(date) || !/^\d{2}:\d{2}(:00)?$/.test(time)) {
+  if (customerPhone && !isPhone(customerPhone)) {
+    return res.status(400).json({ error: 'Please enter a correct phone number.' });
+  }
+  if (!slots.isDate(date) || typeof time !== 'string' || !/^\d{2}:\d{2}(:00)?$/.test(time)) {
     return res.status(400).json({ error: 'Invalid date or time' });
   }
 
@@ -272,6 +326,11 @@ app.post('/api/public/appointments', async (req, res) => {
   const duration = service.duration_minutes;
   if (!slots.possibleStarts(date, duration).includes(start)) {
     return res.status(400).json({ error: 'This time is not available. Please choose another time.' });
+  }
+
+  // Nobody should be able to fill a whole calendar
+  if (await auth.tooMany(`book|${service.id}|${req.ip}`, MAX_BOOKINGS_PER_ADDRESS)) {
+    return res.status(429).json({ error: 'Too many bookings were made from here. Please try again in 15 minutes.' });
   }
 
   // If someone else takes the chosen staff member first, look again for another free one
@@ -286,8 +345,8 @@ app.post('/api/public/appointments', async (req, res) => {
        SELECT :business, :service, :staff, :name, :phone, :date, :time, :duration, 'confirmed'
        WHERE ${slots.NO_OVERLAP}`,
       {
-        business: Number(businessId), service: service.id, staff: assigned, name: customerName.trim(),
-        phone: customerPhone ? String(customerPhone) : null, date, time: `${slots.toTime(start)}:00`, duration,
+        business: Number(businessId), service: service.id, staff: assigned, name,
+        phone: customerPhone ? customerPhone.trim() : null, date, time: `${slots.toTime(start)}:00`, duration,
         id: 0, start, end: start + duration,
       }
     );
@@ -300,7 +359,7 @@ app.post('/api/public/appointments', async (req, res) => {
   res.status(201).json({
     message: 'Appointment booked successfully!',
     appointmentId: booking.id,
-    bookingDetails: { customerName, date, time, staffId: booking.staffId }
+    bookingDetails: { customerName: name, date, time, staffId: booking.staffId }
   });
 });
 
@@ -507,13 +566,12 @@ app.get('/api/queue/:businessId', requireAuth, async (req, res) => {
 // Add a new walk-in customer
 app.post('/api/queue', requireAuth, async (req, res) => {
   const { customerName, customerPhone } = req.body || {};
-  if (typeof customerName !== 'string' || !customerName.trim()) {
-    return res.status(400).json({ error: 'Customer name is required' });
-  }
+  const name = text(customerName, 80);
+  if (!name) return res.status(400).json({ error: 'Please enter a name of up to 80 characters' });
   const phone = customerPhone ? cleanPhone(customerPhone) : null;
   if (customerPhone && !phone) return res.status(400).json({ error: 'This phone number is not correct' });
 
-  const token = await addToken(req.businessId, customerName.trim(), phone);
+  const token = await addToken(req.businessId, name, phone);
   res.status(201).json({ message: 'Customer added to queue', tokenId: token.id, tokenNumber: token.token_number });
 });
 
@@ -572,18 +630,16 @@ app.delete('/api/queue/:tokenId', requireAuth,
 
 // A customer takes a token. The key lets only this customer leave the queue again.
 app.post('/api/public/queue/:businessId', async (req, res) => {
-  const { name, phone } = req.body || {};
+  const { phone } = req.body || {};
+  const name = text(req.body?.name, 80);
   const business = await getQuery('SELECT id, self_tokens FROM businesses WHERE id = ?', [req.params.businessId]);
   if (!business) return res.status(404).json({ error: 'Business not found' });
   if (!business.self_tokens) return res.status(403).json({ error: 'Please take your token at the counter.' });
-  if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) {
-    return res.status(400).json({ error: 'Please enter your name.' });
-  }
+  if (!name) return res.status(400).json({ error: 'Please enter your name.' });
   const clean = cleanPhone(phone);
   if (!clean) return res.status(400).json({ error: 'Please enter a correct phone number.' });
 
-  const limit = `token|${business.id}|${req.ip}`;
-  if (await auth.loginBlocked(limit, MAX_TOKENS_PER_ADDRESS)) {
+  if (await auth.tooMany(`token|${business.id}|${req.ip}`, MAX_TOKENS_PER_ADDRESS)) {
     return res.status(429).json({ error: 'Too many tokens were taken from here. Please ask at the counter.' });
   }
   const open = await getQuery(
@@ -598,9 +654,8 @@ app.post('/api/public/queue/:businessId', async (req, res) => {
     return res.status(409).json({ error: 'The queue is full right now. Please ask at the counter.' });
   }
 
-  await auth.recordFailure(limit);
   const key = crypto.randomBytes(16).toString('hex');
-  const token = await addToken(business.id, name.trim(), clean, auth.hashToken(key));
+  const token = await addToken(business.id, name, clean, auth.hashToken(key));
   res.status(201).json({ tokenNumber: token.token_number, key });
 });
 
@@ -673,6 +728,12 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 // Serve the built website, if there is one, from the same address as the API
 const buildDir = path.join(__dirname, '..', 'client', 'build');
 if (fs.existsSync(buildDir)) {
+  // Vercel adds these headers itself. They are kept in one place, for both.
+  const { headers } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8')).headers[0];
+  app.use((req, res, next) => {
+    headers.forEach(({ key, value }) => res.set(key, value));
+    next();
+  });
   app.use(express.static(buildDir));
   app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(buildDir, 'index.html')));
 }

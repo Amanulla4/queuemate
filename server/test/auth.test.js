@@ -48,7 +48,7 @@ test('passwords are stored hashed', async () => {
 });
 
 test('logout ends the session', async () => {
-  const { token, businessId } = (await s.call('POST', '/login', { email: 'B@test.com', password: 'password1' })).body;
+  const { token, businessId } = (await s.call('POST', '/login', { email: 'B@test.com', password: 'queue-test-42' })).body;
   await s.call('POST', '/logout', null, token);
   assert.equal((await s.call('GET', `/services/${businessId}`, null, token)).status, 401);
 });

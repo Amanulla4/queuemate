@@ -48,5 +48,7 @@ Without Turso, data is stored in a local SQLite file. Put it on a persistent dis
   staff member takes one booking at a time. The hours are set in `server/slots.js`.
 - The waiting time uses the middle value of the last 20 customers served, or 10 minutes each until 3
   have been served.
+- Login, sign-up, bookings and tokens are limited per visitor. Changing the password logs out every
+  other device. The security headers for the website are in `vercel.json`, also for other hosts.
 - Public pages show token numbers, never customer names or phone numbers. Phone numbers in the queue
   are deleted when the first token of a later day is added.

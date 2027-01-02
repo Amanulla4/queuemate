@@ -11,3 +11,10 @@ export const clock = (time) => {
   const hour = Number(time.slice(0, 2));
   return `${hour % 12 || 12}:${time.slice(3, 5)} ${hour < 12 ? 'AM' : 'PM'}`;
 };
+
+// Bookings are open for one year ahead
+export const lastDay = () => {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + 1, d.getMonth(), d.getDate() - 1);
+  return localDate(d);
+};

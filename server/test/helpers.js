@@ -25,8 +25,8 @@ const startServer = async (port, dbPath) => {
     return { status: res.status, body: await res.json() };
   };
   const signUp = async (email) => {
-    await call('POST', '/register', { businessName: email, email, password: 'password1' });
-    return (await call('POST', '/login', { email, password: 'password1' })).body;
+    await call('POST', '/register', { businessName: email, email, password: 'queue-test-42' });
+    return (await call('POST', '/login', { email, password: 'queue-test-42' })).body;
   };
   return { call, signUp, dbPath: file, stop: () => child.kill() };
 };

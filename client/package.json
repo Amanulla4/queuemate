@@ -5,20 +5,12 @@
   "dependencies": {
     "@headlessui/react": "^2.2.10",
     "@heroicons/react": "^2.2.0",
-    "@testing-library/dom": "^10.4.1",
-    "@testing-library/jest-dom": "^6.9.1",
-    "@testing-library/react": "^16.3.2",
-    "@testing-library/user-event": "^13.5.0",
-    "autoprefixer": "^10.4.16",
     "axios": "^1.16.1",
     "framer-motion": "^12.40.0",
-    "postcss": "^8.4.31",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-icons": "^5.6.0",
-    "react-router-dom": "^6.14.0",
-    "react-scripts": "5.0.1",
-    "tailwindcss": "^3.4.0",
+    "react-router-dom": "^7.18.8",
     "uqr": "^0.1.3",
     "web-vitals": "^2.1.4"
   },
@@ -48,7 +40,18 @@
   },
   "jest": {
     "moduleNameMapper": {
-      "^uqr$": "<rootDir>/node_modules/uqr/dist/index.cjs"
+      "^uqr$": "<rootDir>/node_modules/uqr/dist/index.cjs",
+      "^react-router/dom$": "<rootDir>/node_modules/react-router/dist/development/dom-export.js"
     }
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "^13.5.0",
+    "autoprefixer": "^10.4.16",
+    "postcss": "^8.4.31",
+    "react-scripts": "5.0.1",
+    "tailwindcss": "^3.4.0"
   }
 }

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarDaysIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
 import api from '../api';
-import { localDate, longDate, clock } from '../dates';
+import { localDate, lastDay, longDate, clock } from '../dates';
 
 const STEPS = ['Service', 'Time', 'Details'];
 const EMPTY = { serviceId: null, staffId: null, date: '', time: '', name: '', phone: '' };
@@ -239,7 +239,7 @@ function CustomerBooking({ businessId }) {
           </div>
           <label className="mt-2 flex items-center gap-3 text-slate-600">
             <CalendarDaysIcon className="h-5 w-5 flex-shrink-0" /> Another date
-            <input type="date" value={form.date} min={localDate()} onChange={(e) => e.target.value && pick({ date: e.target.value })} className="min-h-[44px] min-w-0 rounded-lg border-2 border-slate-200 bg-white px-3 text-slate-900" />
+            <input type="date" value={form.date} min={localDate()} max={lastDay()} onChange={(e) => e.target.value && pick({ date: e.target.value })} className="min-h-[44px] min-w-0 rounded-lg border-2 border-slate-200 bg-white px-3 text-slate-900" />
           </label>
 
           <h2 className="mt-6 font-semibold text-slate-900">Time on {longDate(form.date)}</h2>
