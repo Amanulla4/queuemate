@@ -112,6 +112,12 @@ const createTables = async () => {
   await addColumn('queue_tokens', 'customer_phone', 'TEXT');
   await addColumn('queue_tokens', 'key_hash', 'TEXT');
   await addColumn('businesses', 'self_tokens', 'INTEGER NOT NULL DEFAULT 0');
+  await addColumn('businesses', 'sheet_id', 'TEXT');
+  await addColumn('businesses', 'sheet_day', 'TEXT');
+  await addColumn('businesses', 'sheet_saved_at', 'DATETIME');
+  await addColumn('businesses', 'sheet_error', 'TEXT');
+  // One sheet belongs to one business, so nobody can write into another one's sheet
+  await runQuery('CREATE UNIQUE INDEX IF NOT EXISTS idx_sheet ON businesses (sheet_id)');
   await runQuery('CREATE INDEX IF NOT EXISTS idx_queue_day ON queue_tokens (business_id, token_date)');
 };
 

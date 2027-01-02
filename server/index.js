@@ -7,6 +7,7 @@ require('dotenv').config();
 const { runQuery, getQuery, allQuery, createTables } = require('./db');
 const auth = require('./auth');
 const slots = require('./slots');
+const sheets = require('./sheets');
 const { now } = require('./time');
 const { cleanPhone } = require('./phone');
 
@@ -721,6 +722,66 @@ app.get('/api/public/queue-overview/:businessId', async (req, res) => {
     currentlyServing: (await getServing(businessId, 'token_number')) || null,
     recentActivity
   });
+});
+
+// ============ GOOGLE SHEETS ============
+
+const sheetProblem = (err, res) => {
+  if (!(err instanceof sheets.SheetError)) throw err;
+  res.status(400).json({ error: err.message });
+};
+
+app.get('/api/sheet', requireAuth, async (req, res) => res.json(await sheets.status(req.businessId)));
+
+// Connect a sheet. It is only kept if this month could be saved to it.
+app.put('/api/sheet', requireAuth, async (req, res) => {
+  const sheetId = sheets.sheetIdFrom(req.body?.link);
+  if (!sheetId) return res.status(400).json({ error: 'Please paste the full link of your Google Sheet.' });
+  if (await auth.tooMany(`sheet|${req.businessId}`, 30)) return busy(res);
+
+  const before = await getQuery('SELECT sheet_id FROM businesses WHERE id = ?', [req.businessId]);
+  try {
+    await runQuery('UPDATE businesses SET sheet_id = ? WHERE id = ?', [sheetId, req.businessId]);
+  } catch (err) {
+    if (!err.message.includes('UNIQUE')) throw err;
+    return res.status(400).json({ error: 'This sheet already belongs to another business. Please use a new one.' });
+  }
+  try {
+    await sheets.saveMonths(req.businessId, sheetId, [now().date.slice(0, 7)]);
+  } catch (err) {
+    await runQuery('UPDATE businesses SET sheet_id = ? WHERE id = ? AND sheet_id = ?', [before.sheet_id, req.businessId, sheetId]);
+    return sheetProblem(err, res);
+  }
+  res.json(await sheets.status(req.businessId));
+});
+
+app.post('/api/sheet/save', requireAuth, async (req, res) => {
+  const month = req.body?.month;
+  if (!sheets.isMonth(month) || month > now().date.slice(0, 7)) return res.status(400).json({ error: 'Please choose a month.' });
+  const { sheet_id: sheetId } = await getQuery('SELECT sheet_id FROM businesses WHERE id = ?', [req.businessId]);
+  if (!sheetId) return res.status(400).json({ error: 'Please connect a Google Sheet first.' });
+  if (await auth.tooMany(`sheet|${req.businessId}`, 30)) return busy(res);
+  try {
+    await sheets.saveMonths(req.businessId, sheetId, [month]);
+  } catch (err) {
+    return sheetProblem(err, res);
+  }
+  res.json(await sheets.status(req.businessId));
+});
+
+app.delete('/api/sheet', requireAuth, async (req, res) => {
+  await runQuery(
+    'UPDATE businesses SET sheet_id = NULL, sheet_day = NULL, sheet_saved_at = NULL, sheet_error = NULL WHERE id = ?',
+    [req.businessId]
+  );
+  res.json(await sheets.status(req.businessId));
+});
+
+// Called every night by the schedule in vercel.json. Open to anyone, because a second call on the
+// same day does nothing and the answer says nothing.
+app.get('/api/cron/sheets', async (req, res) => {
+  await sheets.saveAll();
+  res.json({ message: 'Done' });
 });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));

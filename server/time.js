@@ -14,4 +14,4 @@ const now = () => {
   };
 };
 
-module.exports = { now };
+module.exports = { now, TZ };

@@ -9,6 +9,7 @@
     { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
+  "crons": [{ "path": "/api/cron/sheets", "schedule": "30 19 * * *" }],
   "headers": [
     {
       "source": "/(.*)",

@@ -8,6 +8,7 @@ import {
   UsersIcon, 
   LinkIcon, 
   LockClosedIcon,
+  TableCellsIcon,
   ArrowRightOnRectangleIcon,
   ClockIcon,
   UserGroupIcon
@@ -17,6 +18,7 @@ import StaffManagement from './StaffManagement';
 import CustomerLinks from './CustomerLinks';
 import Logo from './Logo';
 import Account from './Account';
+import GoogleSheet from './GoogleSheet';
 import AppointmentCalendar from './AppointmentCalendar';
 import QueueManagement from './QueueManagement';
 
@@ -51,6 +53,7 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
     { name: 'Appointments', id: 'appointments', icon: ClockIcon, description: 'View & manage bookings' },
     { name: 'Queue', id: 'queue', icon: UserGroupIcon, description: 'Walk-in queue management' },
     { name: 'Customer Links', id: 'booking', icon: LinkIcon, description: 'Links and QR codes' },
+    { name: 'Google Sheet', id: 'sheet', icon: TableCellsIcon, description: 'Monthly records' },
     { name: 'Account', id: 'account', icon: LockClosedIcon, description: 'Password and devices' },
   ];
 
@@ -283,6 +286,18 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
               className="bg-white rounded-2xl shadow-sm border border-gray-100"
             >
               <CustomerLinks businessId={businessId} businessName={businessName} />
+            </motion.div>
+          )}
+
+          {activeTab === 'sheet' && (
+            <motion.div
+              key="sheet"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="bg-white rounded-2xl shadow-sm border border-gray-100"
+            >
+              <GoogleSheet />
             </motion.div>
           )}
 

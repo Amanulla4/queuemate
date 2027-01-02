@@ -4,11 +4,11 @@ const os = require('os');
 const path = require('path');
 
 // Runs the real server against its own empty database
-const startServer = async (port, dbPath) => {
+const startServer = async (port, dbPath, env = {}) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'queuemate-'));
   const file = dbPath || path.join(dir, 'test.db');
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'index.js')], {
-    env: { ...process.env, PORT: String(port), DB_PATH: file },
+    env: { ...process.env, PORT: String(port), DB_PATH: file, ...env },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((resolve, reject) => {
