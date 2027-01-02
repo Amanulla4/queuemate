@@ -3,6 +3,7 @@ import { renderSVG } from 'uqr';
 import api from '../api';
 import { longDate } from '../dates';
 import { Field } from './AuthCard';
+import { CONTACT_EMAIL } from '../contact';
 
 const rupees = (n) => `₹${n.toLocaleString('en-IN')}`;
 const button = 'inline-flex min-h-[44px] items-center rounded-lg px-5 font-semibold disabled:opacity-60';
@@ -133,6 +134,10 @@ function Subscription() {
             ))}
           </ul>
         </section>
+      )}
+
+      {!plan.admin && (
+        <p className="mt-10 text-gray-700">Need help with a payment? Write to <a href={`mailto:${CONTACT_EMAIL}`} className="break-all font-semibold text-indigo-700 underline">{CONTACT_EMAIL}</a>.</p>
       )}
     </div>
   );

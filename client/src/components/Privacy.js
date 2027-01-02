@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import Logo from './Logo';
+import { CONTACT_EMAIL } from '../contact';
 
 const SECTIONS = [
   ['What we keep for customers', [
@@ -49,6 +50,7 @@ function Privacy() {
             {lines.map((line) => <p key={line} className="mt-3 leading-relaxed text-slate-700">{line}</p>)}
           </section>
         ))}
+        <p className="mt-3 leading-relaxed text-slate-700">For questions about QueueMate itself, write to <a href={`mailto:${CONTACT_EMAIL}`} className="break-all font-semibold text-indigo-700 underline">{CONTACT_EMAIL}</a>.</p>
       </main>
     </div>
   );
