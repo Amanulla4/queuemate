@@ -43,15 +43,22 @@ Without Turso, data is stored in a local SQLite file. Put it on a persistent dis
 
 ## Google Sheets
 
-Optional. Needed once for the whole app:
+Optional. Needed once for the whole app, in Google Cloud:
 
-1. In Google Cloud, make a project, turn on the **Google Sheets API** and make a **service account**.
-2. Make a JSON key for the service account and put the whole file in `GOOGLE_SERVICE_ACCOUNT`.
-   Keep this file secret and never commit it.
+1. Make a project and turn on the **Google Sheets API**.
+2. In **Google Auth Platform**, fill in the branding (home page, `/privacy` as privacy policy), choose **External**
+   and add the scope `.../auth/drive.file`. Press **Publish app**, or permissions end after 7 days.
+3. Make an OAuth client of type **Web application** with the redirect address `https://<your site>/google`.
+4. Put its ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Changing the secret later means
+   that owners have to connect again.
 
-Each owner then shares a sheet with the service account's email and connects it in **Google Sheet**.
-On Vercel the nightly save runs by itself (about 00:30 to 01:30 in India). On another host, call
-`/api/cron/sheets` once a day after midnight.
+Owners then press **Connect with Google** and QueueMate makes the sheet in their Drive.
+`GOOGLE_SERVICE_ACCOUNT` is the older way, where the owner shares a sheet with a service account.
+
+On Vercel the nightly work runs by itself (about 00:30 to 01:30 in India). On another host, call
+`/api/cron/sheets` once a day after midnight. It saves the visits. From the 5th of a month it also deletes the
+names and phone numbers of earlier months, after reading them back from the sheet. Without a sheet they are
+deleted 30 days after the month ends. Deleted months are never written to the sheet again.
 
 ## How it behaves
 
@@ -64,6 +71,6 @@ On Vercel the nightly save runs by itself (about 00:30 to 01:30 in India). On an
 - Login, sign-up, bookings and tokens are limited per visitor. Changing the password logs out every
   other device. The security headers for the website are in `vercel.json`, also for other hosts.
 - A month in Google Sheets is written again in full at every save, so own notes belong in another tab.
-  Phone numbers are never sent.
+  Phone numbers given for a token are never sent, those of bookings are.
 - Public pages show token numbers, never customer names or phone numbers. Phone numbers in the queue
   are deleted when the first token of a later day is added.

@@ -32,6 +32,7 @@ function AuthCard({ title, text, error, busy, button, onSubmit, onSwitch, switch
           {switchText}{' '}
           <button type="button" onClick={onSwitch} className="min-h-[44px] font-semibold text-indigo-700 underline">{switchLabel}</button>
         </p>
+        <p className="mt-4 text-center text-sm"><a href="/privacy" className="text-slate-600 underline">How QueueMate handles your data</a></p>
       </main>
     </div>
   );

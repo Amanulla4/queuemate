@@ -4,6 +4,8 @@ import Register from './components/Register';
 import Login from './components/Login';
 import CustomerBooking from './components/CustomerBooking';
 import LiveQueueStatus from './components/LiveQueueStatus';
+import GoogleReturn from './components/GoogleReturn';
+import Privacy from './components/Privacy';
 import ProfessionalDashboard from './components/ProfessionalDashboard';
 import api, { loadSession, saveSession, clearSession } from './api';
 import './index.css';
@@ -42,6 +44,8 @@ function App() {
       <Routes>
         <Route path="/book/:businessId" element={<CustomerBookingWrapper />} />
         <Route path="/queue/:businessId" element={<LiveQueueStatusWrapper />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/google" element={<GoogleReturn />} />
         <Route path="/" element={
           session ? (
             <ProfessionalDashboard 

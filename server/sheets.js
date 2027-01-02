@@ -1,75 +1,17 @@
 const crypto = require('crypto');
-const { runQuery, getQuery, allQuery } = require('./db');
+const { runQuery, getQuery, allQuery, batch } = require('./db');
 const { now, TZ } = require('./time');
+const google = require('./google');
 
-// Saves each business's visits to its own Google Sheet: one tab per month and one with totals.
-// A month is always written again in full, so saving twice never makes double rows.
+// Saves each business's visits to its own Google Sheet every night: one tab per month and one with
+// totals. Once a month, names and phone numbers of finished months are deleted here, after checking
+// that they are in the sheet. A deleted ("closed") month is never written again, because that would
+// empty it in the sheet too.
 
-const API = process.env.GOOGLE_SHEETS_URL || 'https://sheets.googleapis.com/v4/spreadsheets';
+const { SheetError } = google;
 const TOTALS = 'Monthly totals';
-
-// The key file of the Google service account, pasted into one setting
-let account = null;
-if (process.env.GOOGLE_SERVICE_ACCOUNT) {
-  try {
-    const { client_email: email, private_key: key, token_uri: tokenUrl } = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT);
-    if (email && key && tokenUrl) account = { email, key, tokenUrl };
-  } catch {
-    account = null;
-  }
-  if (!account) console.error('GOOGLE_SERVICE_ACCOUNT is not a complete key file');
-}
-
-// An error with a message the owner can act on
-class SheetError extends Error {}
-
-const request = async (url, options) => {
-  try {
-    return await fetch(url, { ...options, signal: AbortSignal.timeout(20000) });
-  } catch {
-    throw new SheetError('Google did not answer. Please try again in a few minutes.');
-  }
-};
-
-let access = { token: null, until: 0 };
-const getAccess = async () => {
-  const seconds = Math.floor(Date.now() / 1000);
-  if (access.until > seconds + 60) return access.token;
-  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  const claim = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({
-    iss: account.email, scope: 'https://www.googleapis.com/auth/spreadsheets', aud: account.tokenUrl,
-    iat: seconds, exp: seconds + 3600,
-  })}`;
-  const signature = crypto.sign('RSA-SHA256', Buffer.from(claim), account.key).toString('base64url');
-  const res = await request(account.tokenUrl, {
-    method: 'POST',
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${claim}.${signature}` }),
-  });
-  if (!res.ok) throw new SheetError('Google does not accept the QueueMate key. It has to be set up again.');
-  const data = await res.json();
-  access = { token: data.access_token, until: seconds + data.expires_in };
-  return access.token;
-};
-
-const google = async (path, body) => {
-  const res = await request(`${API}/${path}`, {
-    method: body ? 'POST' : 'GET',
-    headers: { authorization: `Bearer ${await getAccess()}`, 'content-type': 'application/json' },
-    body: body && JSON.stringify(body),
-  });
-  if (res.ok) return res.json();
-  if (res.status === 403) {
-    const reason = await res.text();
-    if (/SERVICE_DISABLED|has not been used in project/.test(reason)) {
-      throw new SheetError('The Google Sheets API is not turned on in the Google Cloud project yet.');
-    }
-    throw new SheetError(`QueueMate may not write to this sheet. Share it with ${account.email} as Editor.`);
-  }
-  if (res.status === 404) throw new SheetError('This sheet was not found. Please check the link.');
-  if (res.status === 400) throw new SheetError('Google could not save to this file. Please use a normal Google Sheet, not an uploaded Excel file.');
-  if (res.status === 429) throw new SheetError('Google is busy. Please try again in a few minutes.');
-  throw new Error(`Google Sheets answered ${res.status}`);
-};
+const CLOSING_DAY = 5; // leaves the owner some days to correct last month's bookings
+const DAYS_WITHOUT_SHEET = 30;
 
 const isMonth = (value) => typeof value === 'string' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value);
 const monthName = (month) => new Date(`${month}-01T00:00:00Z`)
@@ -86,9 +28,10 @@ const localTime = (value) => new Date(`${value.replace(' ', 'T')}Z`)
 
 const WAITED = '(julianday(called_at) - julianday(created_at)) * 1440';
 const SERVED = "CASE WHEN status = 'completed' THEN (julianday(completed_at) - julianday(called_at)) * 1440 END";
-const HEADER = ['Date', 'Time', 'Type', 'Token', 'Customer', 'Service', 'Staff', 'Status', 'Waited (minutes)', 'Served in (minutes)'];
+const HEADER = ['Date', 'Time', 'Type', 'Token', 'Customer', 'Booking phone', 'Service', 'Staff', 'Status', 'Waited (minutes)', 'Served in (minutes)'];
 
-// Phone numbers stay out: customers are told theirs is only used for messages about their turn
+// Queue phone numbers stay out: customers are told theirs is only used for messages about their turn.
+// Booking numbers go in, because the owner would otherwise lose them when the month is deleted here.
 const monthRows = async (businessId, month) => {
   const walkIns = await allQuery(
     `SELECT token_date AS date, created_at, token_number, customer_name, status, ${WAITED} AS waited, ${SERVED} AS served
@@ -96,15 +39,15 @@ const monthRows = async (businessId, month) => {
     [businessId, month]
   );
   const bookings = await allQuery(
-    `SELECT a.date, substr(a.time, 1, 5) AS time, a.customer_name, a.status, s.name AS service, st.name AS staff
+    `SELECT a.date, substr(a.time, 1, 5) AS time, a.customer_name, a.customer_phone, a.status, s.name AS service, st.name AS staff
      FROM appointments a LEFT JOIN services s ON s.id = a.service_id LEFT JOIN staff st ON st.id = a.staff_id
      WHERE a.business_id = ? AND substr(a.date, 1, 7) = ?`,
     [businessId, month]
   );
   const round = (n) => (n === null ? '' : Math.round(n));
   return [
-    ...walkIns.map((w) => [w.date, localTime(w.created_at), 'Walk-in', w.token_number, w.customer_name || '', '', '', w.status, round(w.waited), round(w.served)]),
-    ...bookings.map((b) => [b.date, b.time, 'Booking', '', b.customer_name, b.service || '', b.staff || '', b.status, '', '']),
+    ...walkIns.map((w) => [w.date, localTime(w.created_at), 'Walk-in', w.token_number, w.customer_name || '', '', '', '', w.status, round(w.waited), round(w.served)]),
+    ...bookings.map((b) => [b.date, b.time, 'Booking', '', b.customer_name, b.customer_phone || '', b.service || '', b.staff || '', b.status, '', '']),
   ].sort((a, b) => `${a[0]} ${a[1]}`.localeCompare(`${b[0]} ${b[1]}`));
 };
 
@@ -174,36 +117,97 @@ const fillTab = (tabs, title, header, rows) => {
   ];
 };
 
-const saveMonths = async (businessId, sheetId, months) => {
-  if (!account) throw new SheetError('Google Sheets is not set up yet.');
-  const file = await google(`${sheetId}?fields=sheets.properties`);
+const monthOf = (date) => date.slice(0, 7);
+const daysBefore = (date, days) => new Date(Date.parse(date) - days * 86400000).toISOString().slice(0, 10);
+
+// Months up to this one that have visits and are not closed
+const openMonths = async (businessId, last) => (await allQuery(
+  `SELECT DISTINCT month FROM (
+     SELECT substr(token_date, 1, 7) AS month FROM queue_tokens WHERE business_id = :id
+     UNION SELECT substr(date, 1, 7) FROM appointments WHERE business_id = :id)
+   WHERE month <= :last AND month > COALESCE((SELECT closed_month FROM businesses WHERE id = :id), '')
+   ORDER BY month`,
+  { id: businessId, last }
+)).map((r) => r.month);
+
+const getConnection = (businessId) => getQuery(
+  'SELECT id, business_name, sheet_id, google_permission, closed_month FROM businesses WHERE id = ?', [businessId]
+);
+
+// Writes the months and returns what was written, for checking
+const write = async (call, business, months) => {
+  const file = await call(`/${business.sheet_id}?fields=sheets.properties`);
   const tabs = (file.sheets || []).map((s) => s.properties);
-  const requests = fillTab(tabs, TOTALS, TOTALS_HEADER, await totalRows(businessId));
+  const requests = fillTab(tabs, TOTALS, TOTALS_HEADER, await totalRows(business.id));
+  const written = [];
   for (const month of months) {
-    requests.push(...fillTab(tabs, monthName(month), HEADER, await monthRows(businessId, month)));
+    if (business.closed_month && month <= business.closed_month) continue;
+    const rows = await monthRows(business.id, month);
+    written.push({ month, rows });
+    requests.push(...fillTab(tabs, monthName(month), HEADER, rows));
   }
-  await google(`${sheetId}:batchUpdate`, { requests });
+  await call(`/${business.sheet_id}:batchUpdate`, { requests });
   await runQuery(
     'UPDATE businesses SET sheet_saved_at = CURRENT_TIMESTAMP, sheet_error = NULL WHERE id = ? AND sheet_id = ?',
-    [businessId, sheetId]
+    [business.id, business.sheet_id]
   );
+  return written;
+};
+
+const saveMonths = async (businessId, months) => {
+  const business = await getConnection(businessId);
+  return write(await google.openSheets(business.google_permission), business, months);
+};
+
+// Reads a saved month back. True only if every customer and phone number is really in the sheet.
+const isInSheet = async (call, sheetId, { month, rows }) => {
+  const range = encodeURIComponent(`'${monthName(month)}'!E2:F`);
+  const { values = [] } = await call(`/${sheetId}/values/${range}`);
+  return rows.every((row, i) => (values[i]?.[0] || '') === row[4] && (values[i]?.[1] || '') === row[5])
+    && values.length <= rows.length;
+};
+
+// Deletes names and phone numbers up to and including this month. The visits stay, for the counts.
+const closeMonth = (businessId, month) => batch([
+  {
+    sql: `UPDATE queue_tokens SET customer_name = NULL, customer_phone = NULL, key_hash = NULL
+          WHERE business_id = ? AND substr(token_date, 1, 7) <= ?`,
+    args: [businessId, month],
+  },
+  {
+    sql: "UPDATE appointments SET customer_name = '', customer_phone = NULL WHERE business_id = ? AND substr(date, 1, 7) <= ?",
+    args: [businessId, month],
+  },
+  {
+    sql: 'UPDATE businesses SET closed_month = ? WHERE id = ? AND (closed_month IS NULL OR closed_month < ?)',
+    args: [month, businessId, month],
+  },
+]);
+
+// One business in the nightly run
+const saveAndClose = async (businessId, today) => {
+  const business = await getConnection(businessId);
+  const call = await google.openSheets(business.google_permission);
+  const written = await write(call, business, await openMonths(businessId, monthOf(daysBefore(today, 1))));
+  if (Number(today.slice(8)) < CLOSING_DAY) return;
+  for (const month of written) {
+    if (month.month >= monthOf(today)) break;
+    if (!(await isInSheet(call, business.sheet_id, month))) {
+      throw new SheetError(`${monthName(month.month)} could not be checked in your sheet, so nothing was deleted from QueueMate.`);
+    }
+    await closeMonth(businessId, month.month);
+  }
 };
 
 // Runs every night after midnight. Each business is done once per day, so calling this again does nothing.
-const saveAll = async () => {
-  if (!account) return;
+const nightly = async () => {
   const today = now().date;
-  const yesterday = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10);
-  const months = [yesterday.slice(0, 7)];
-  // In the first days of a month, also finish the month before
-  if (Number(yesterday.slice(8)) <= 3) months.push(monthBefore(months[0]));
-
   const due = 'sheet_id IS NOT NULL AND (sheet_day IS NULL OR sheet_day < ?)';
-  for (const { id, sheet_id: sheetId } of await allQuery(`SELECT id, sheet_id FROM businesses WHERE ${due}`, [today])) {
+  for (const { id } of await allQuery(`SELECT id FROM businesses WHERE ${due}`, [today])) {
     const claimed = await runQuery(`UPDATE businesses SET sheet_day = ? WHERE id = ? AND ${due}`, [today, id, today]);
     if (!claimed.changes) continue;
     try {
-      await saveMonths(id, sheetId, months);
+      await saveAndClose(id, today);
     } catch (err) {
       if (!(err instanceof SheetError)) console.error(`Saving the sheet of business ${id}:`, err.message);
       await runQuery('UPDATE businesses SET sheet_error = ? WHERE id = ?', [
@@ -211,16 +215,77 @@ const saveAll = async () => {
       ]);
     }
   }
+
+  // Without a sheet, a month is deleted 30 days after it has ended
+  const last = monthBefore(monthOf(daysBefore(today, DAYS_WITHOUT_SHEET)));
+  const rest = await allQuery(
+    "SELECT id FROM businesses WHERE sheet_id IS NULL AND COALESCE(closed_month, '') < ?", [last]
+  );
+  for (const { id } of rest) await closeMonth(id, last);
+};
+
+// ---- Connecting ----
+
+const useSheet = async (businessId, sheetId, permission) => {
+  const before = await getConnection(businessId);
+  const set = (id, value) => runQuery(
+    'UPDATE businesses SET sheet_id = ?, google_permission = ? WHERE id = ?', [id, value, businessId]
+  );
+  try {
+    await set(sheetId, permission);
+  } catch (err) {
+    if (!err.message.includes('UNIQUE')) throw err;
+    throw new SheetError('This sheet already belongs to another business. Please use a new one.');
+  }
+  try {
+    await saveMonths(businessId, [...new Set([...await openMonths(businessId, monthOf(now().date)), monthOf(now().date)])]);
+  } catch (err) {
+    await set(before.sheet_id, before.google_permission);
+    throw err;
+  }
+};
+
+// After "Connect with Google": keep writing to the earlier sheet if it can still be opened, else make one
+const connectGoogle = async (businessId, permission) => {
+  const business = await getConnection(businessId);
+  const call = await google.openSheets(permission);
+  let sheetId = null;
+  if (business.sheet_id) {
+    try {
+      await call(`/${business.sheet_id}?fields=spreadsheetId`);
+      sheetId = business.sheet_id;
+    } catch (err) {
+      if (!(err instanceof SheetError)) throw err;
+    }
+  }
+  if (!sheetId) {
+    sheetId = (await call('', { properties: { title: `QueueMate records - ${business.business_name}` } })).spreadsheetId;
+  }
+  await useSheet(businessId, sheetId, permission);
+};
+
+const disconnect = async (businessId) => {
+  const { google_permission: permission } = await getConnection(businessId);
+  await runQuery(
+    `UPDATE businesses SET sheet_id = NULL, google_permission = NULL, sheet_day = NULL, sheet_saved_at = NULL,
+       sheet_error = NULL WHERE id = ?`,
+    [businessId]
+  );
+  if (permission) await google.revoke(permission);
 };
 
 const status = async (businessId) => {
-  const row = await getQuery('SELECT sheet_id, sheet_saved_at, sheet_error FROM businesses WHERE id = ?', [businessId]);
+  const row = await getQuery(
+    'SELECT sheet_id, google_permission, sheet_saved_at, sheet_error, closed_month FROM businesses WHERE id = ?', [businessId]
+  );
   return {
-    ready: !!account,
-    email: account?.email || null,
+    canLogin: google.canLogin,
+    email: google.serviceEmail,
     url: row.sheet_id ? `https://docs.google.com/spreadsheets/d/${row.sheet_id}/edit` : null,
+    withGoogle: !!row.google_permission,
     savedAt: row.sheet_saved_at,
     error: row.sheet_error,
+    closedMonth: row.closed_month,
   };
 };
 
@@ -230,4 +295,4 @@ const sheetIdFrom = (link) => (
     : null
 );
 
-module.exports = { SheetError, isMonth, saveMonths, saveAll, status, sheetIdFrom };
+module.exports = { SheetError, isMonth, saveMonths, nightly, useSheet, connectGoogle, disconnect, status, sheetIdFrom, monthName };

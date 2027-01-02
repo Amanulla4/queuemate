@@ -23,9 +23,10 @@ import AppointmentCalendar from './AppointmentCalendar';
 import QueueManagement from './QueueManagement';
 
 const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(() => (window.location.hash === '#sheet' ? 'sheet' : 'overview'));
   const [greeting, setGreeting] = useState('');
   const [overview, setOverview] = useState(null);
+  const [hasSheet, setHasSheet] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -44,6 +45,9 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
     api.get(`/api/overview/${businessId}`)
       .then((response) => setOverview(response.data))
       .catch((error) => console.error('Error fetching overview:', error));
+    api.get('/api/sheet')
+      .then((response) => setHasSheet(!!response.data.url))
+      .catch((error) => console.error('Error fetching sheet:', error));
   }, [activeTab, businessId]);
 
   const navigation = [
@@ -175,6 +179,15 @@ const ProfessionalDashboard = ({ businessId, businessName, onLogout }) => {
                 <h2 className="text-3xl font-bold text-gray-800">Dashboard Overview</h2>
                 <p className="text-gray-500 mt-1">Monitor your business performance and manage operations</p>
               </div>
+
+              {!hasSheet && (
+                <div className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5">
+                  <p className="max-w-2xl text-amber-950">
+                    <strong>Connect a Google Sheet to keep your customer records.</strong> Without one, QueueMate deletes customer names and phone numbers 30 days after each month ends.
+                  </p>
+                  <button type="button" onClick={() => setActiveTab('sheet')} className="min-h-[44px] rounded-lg bg-indigo-600 px-5 font-semibold text-white hover:bg-indigo-700">Connect a sheet</button>
+                </div>
+              )}
 
               {/* Stats Grid */}
               <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-8">

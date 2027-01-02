@@ -17,6 +17,9 @@ const allQuery = async (sql, args = []) => (await db.execute({ sql, args })).row
 
 const getQuery = async (sql, args = []) => (await allQuery(sql, args))[0];
 
+// Several changes that happen together or not at all
+const batch = (statements) => db.batch(statements, 'write');
+
 // Returns true if the column was missing and has been added
 const addColumn = async (table, column, type) => {
   const columns = await allQuery(`PRAGMA table_info(${table})`);
@@ -96,6 +99,12 @@ const createTables = async () => {
       key TEXT PRIMARY KEY,
       count INTEGER NOT NULL,
       expires_at DATETIME NOT NULL
+    )`,
+
+    `CREATE TABLE IF NOT EXISTS google_states (
+      state_hash TEXT PRIMARY KEY,
+      business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+      expires_at DATETIME NOT NULL
     )`
   ];
 
@@ -116,9 +125,11 @@ const createTables = async () => {
   await addColumn('businesses', 'sheet_day', 'TEXT');
   await addColumn('businesses', 'sheet_saved_at', 'DATETIME');
   await addColumn('businesses', 'sheet_error', 'TEXT');
+  await addColumn('businesses', 'google_permission', 'TEXT');
+  await addColumn('businesses', 'closed_month', 'TEXT');
   // One sheet belongs to one business, so nobody can write into another one's sheet
   await runQuery('CREATE UNIQUE INDEX IF NOT EXISTS idx_sheet ON businesses (sheet_id)');
   await runQuery('CREATE INDEX IF NOT EXISTS idx_queue_day ON queue_tokens (business_id, token_date)');
 };
 
-module.exports = { runQuery, getQuery, allQuery, createTables };
+module.exports = { runQuery, getQuery, allQuery, batch, createTables };

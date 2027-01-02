@@ -225,7 +225,7 @@ function LiveQueueStatus({ businessId }) {
                 <h2 className="text-xl font-bold text-slate-900">Take a token</h2>
                 <Field label="Your name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} required />
                 <Field label="WhatsApp number" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" placeholder="98765 43210" required />
-                <p className="mt-2 text-sm text-slate-600">Only {business.business_name} sees your number, to message you about your turn.</p>
+                <p className="mt-2 text-sm text-slate-600">Only {business.business_name} sees your number, to message you about your turn. <a href="/privacy" className="underline">Privacy</a></p>
                 <button type="submit" disabled={busy} className={primary}>{busy ? 'Please wait…' : 'Take my token'}</button>
               </form>
             ) : (

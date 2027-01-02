@@ -43,6 +43,16 @@ function GoogleSheet() {
     }
   };
 
+  const connectGoogle = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      window.location.assign((await api.post('/api/sheet/google')).data.url);
+    } catch (err) {
+      setError(err.response?.data?.error || 'No connection. Please try again.');
+      setBusy(false);
+    }
+  };
   const connect = (e) => {
     e.preventDefault();
     run(() => api.put('/api/sheet', { link }), 'Your sheet is connected and this month is saved.');
@@ -52,7 +62,7 @@ function GoogleSheet() {
     run(() => api.post('/api/sheet/save', { month }), 'Saved to your sheet.');
   };
   const disconnect = () => {
-    if (!window.confirm('Stop saving to this sheet? The data already in it stays.')) return;
+    if (!window.confirm('Stop saving to this sheet? The data already in it stays. Without a sheet, QueueMate deletes customer names and phone numbers 30 days after each month ends.')) return;
     setLink('');
     run(() => api.delete('/api/sheet'), 'The sheet is disconnected.');
   };
@@ -69,7 +79,7 @@ function GoogleSheet() {
   return (
     <div className="p-4 lg:p-8">
       <h2 className="text-2xl font-bold text-gray-800">Google Sheet</h2>
-      <p className="mt-1 max-w-2xl text-gray-600">Save your walk-ins and bookings to your own Google Sheet, with one tab for every month and one with monthly totals.</p>
+      <p className="mt-1 max-w-2xl text-gray-600">Save your walk-ins and bookings to your own Google Sheet, with one tab for every month and one with monthly totals. Only you and the people you share the sheet with can open it.</p>
       {error && <p role="alert" className="mt-4 break-words rounded-lg bg-red-50 p-3 font-medium text-red-800">{error}</p>}
       {done && <p role="status" className="mt-4 rounded-lg bg-green-50 p-3 font-medium text-green-800">{done}</p>}
 
@@ -77,11 +87,19 @@ function GoogleSheet() {
         ? <button type="button" onClick={load} className={`${secondary} mt-4`}>Try again</button>
         : <p className="mt-6 text-gray-600">Loading…</p>)}
 
-      {sheet && !sheet.ready && (
-        <p className="mt-6 max-w-2xl rounded-lg bg-amber-50 p-4 text-amber-900">Google Sheets is not switched on in QueueMate yet. Your data is safe and can be saved to a sheet later.</p>
+      {sheet && !sheet.canLogin && !sheet.email && !sheet.url && (
+        <p className="mt-6 max-w-2xl rounded-lg bg-amber-50 p-4 text-amber-900">Google Sheets is not switched on in QueueMate yet. It is coming soon.</p>
       )}
 
-      {sheet?.ready && !sheet.url && (
+      {sheet?.canLogin && !sheet.withGoogle && (
+        <section className="mt-6 max-w-2xl">
+          {sheet.url && <h3 className="text-lg font-semibold text-gray-800">Move the sheet to your own Google Drive</h3>}
+          <p className="mt-1 text-gray-700">Choose your Google account and press Allow. QueueMate then makes the sheet in your Google Drive. It can only open the file it makes, nothing else in your Drive.</p>
+          <button type="button" disabled={busy} onClick={connectGoogle} className={`${primary} mt-4`}>{busy ? 'Please wait…' : 'Connect with Google'}</button>
+        </section>
+      )}
+
+      {sheet && !sheet.canLogin && sheet.email && !sheet.url && (
         <form onSubmit={connect} className="mt-6 max-w-2xl">
           <ol className="list-decimal space-y-4 pl-5 text-gray-800">
             <li><a href="https://sheets.new" target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 underline">Make a new Google Sheet</a> and give it a name.</li>
@@ -95,15 +113,16 @@ function GoogleSheet() {
             <li>Copy the link of the sheet and paste it here.</li>
           </ol>
           <Field label="Link of your sheet" type="url" required value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
-          <p className="mt-2 text-sm text-gray-600">Customer names are saved in the sheet, phone numbers are not. Only share it with people who may see them.</p>
+          <p className="mt-2 text-sm text-gray-600">The sheet contains customer details. Only share it with people who may see them.</p>
           <button type="submit" disabled={busy} className={`${primary} mt-5`}>{busy ? 'Connecting…' : 'Connect sheet'}</button>
         </form>
       )}
 
-      {sheet?.ready && sheet.url && (
+      {sheet?.url && (
         <div className="mt-6 max-w-2xl">
-          <p className="text-gray-800">Your data is saved every night.{sheet.savedAt && ` Last saved: ${savedTime(sheet.savedAt)}.`}</p>
+          <p className="text-gray-800">Your visits are saved every night.{sheet.savedAt && ` Last saved: ${savedTime(sheet.savedAt)}.`}</p>
           {sheet.error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 font-medium text-red-800">Last night: {sheet.error}</p>}
+          <p className="mt-3 text-gray-700">From the 5th of each month, customer names and phone numbers of the months before are deleted from QueueMate, after checking that they are in your sheet. So do not delete the sheet: we cannot bring old names back.</p>
           <a href={sheet.url} target="_blank" rel="noreferrer" className={`${secondary} mt-4`}>Open my sheet</a>
           <form onSubmit={save} className="mt-8 border-t border-gray-200 pt-2">
             <div className="max-w-xs"><Field label="Month" type="month" required min="2020-01" max={localDate().slice(0, 7)} value={month} onChange={(e) => setMonth(e.target.value)} /></div>

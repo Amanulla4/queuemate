@@ -14,6 +14,9 @@ import {
   EyeIcon
 } from '@heroicons/react/24/outline';
 
+// Names of finished months are deleted from QueueMate
+const REMOVED = 'Name deleted';
+
 function AppointmentCalendar({ businessId }) {
   const [appointments, setAppointments] = useState([]);
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -218,7 +221,7 @@ function AppointmentCalendar({ businessId }) {
                               <div className="flex justify-between items-start">
                                 <div>
                                   <p className="text-xs font-medium">{apt.time.substring(0, 5)}</p>
-                                  <p className="text-sm font-semibold mt-1">{apt.customer_name}</p>
+                                  <p className="text-sm font-semibold mt-1">{apt.customer_name || REMOVED}</p>
                                   <p className="text-xs opacity-75">{apt.service_name || 'Service'}</p>
                                 </div>
                                 {getStatusIcon(apt.status)}
@@ -253,7 +256,7 @@ function AppointmentCalendar({ businessId }) {
                                 {apt.status}
                               </span>
                             </div>
-                            <p className="font-semibold text-gray-800">{apt.customer_name}</p>
+                            <p className="font-semibold text-gray-800">{apt.customer_name || REMOVED}</p>
                             <p className="text-sm text-gray-600">{apt.service_name || 'Service'} {apt.staff_name ? `• ${apt.staff_name}` : ''}</p>
                             {apt.customer_phone && (
                               <p className="text-xs text-gray-500 mt-1">📞 {apt.customer_phone}</p>
@@ -293,7 +296,7 @@ function AppointmentCalendar({ businessId }) {
                     <p className="text-xs text-gray-500 uppercase tracking-wide">Customer</p>
                     <div className="flex items-center gap-2 mt-1">
                       <UserIcon className="w-4 h-4 text-gray-400" />
-                      <p className="font-semibold text-gray-800">{selectedAppointment.customer_name}</p>
+                      <p className="font-semibold text-gray-800">{selectedAppointment.customer_name || REMOVED}</p>
                     </div>
                   </div>
 
